@@ -1,0 +1,557 @@
+# --- Narrated kinetic video (Ali, 22.11.2026): TTS voice + word-synced motion text + quiet 528 bed + logo end card ---
+import asyncio as _aio, re as _re2
+VOICES = {'fa': 'fa-IR-FaridNeural', 'de': 'de-DE-ChristophNeural'}
+OUTRO = {('fa','alitaj'): 'برای توضیحات کامل، کپشن را بخوانید و به وب‌سایت ما سر بزنید.',
+         ('fa','lbs'): 'برای توضیحات کامل، کپشن را بخوانید و برای مشاوره با ما تماس بگیرید.',
+         ('de','alitaj'): 'Alle Details lesen Sie in der Beschreibung. Besuchen Sie auch unsere Website alitaj punkt de.',
+         ('de','lbs'): 'Alle Details lesen Sie in der Beschreibung. Rufen Sie mich gerne an.'}
+LOGO_URL = 'https://raw.githubusercontent.com/AliTaJde/alitaj-media/main/kit/logo.png'
+def fL(w, s):
+    p = FD + f'Vazirmatn-{w}.ttf'
+    if not os.path.exists(p):
+        _b = urllib.request.urlopen('https://registry.npmjs.org/vazirmatn/-/vazirmatn-33.0.3.tgz', timeout=60).read()
+        _t = tarfile.open(fileobj=io.BytesIO(_b))
+        for _w in ['Bold', 'Black', 'Regular']:
+            open(FD + f'Vazirmatn-{_w}.ttf', 'wb').write(_t.extractfile(f'package/fonts/ttf/Vazirmatn-{_w}.ttf').read())
+    return ImageFont.truetype(p, s, layout_engine=ImageFont.Layout.RAQM)
+def _ensure_tts():
+    try:
+        import edge_tts
+    except ImportError:
+        subprocess.run(['pip', 'install', '-q', 'edge-tts'], check=True, timeout=170)
+async def _tts_async(text, voice, out, rate):
+    import edge_tts
+    words = []
+    c = edge_tts.Communicate(text, voice, rate=rate, boundary='WordBoundary')
+    with open(out, 'wb') as fh:
+        async for ch in c.stream():
+            if ch['type'] == 'audio': fh.write(ch['data'])
+            elif ch['type'] == 'WordBoundary': words.append((ch['offset'] / 1e7, ch['duration'] / 1e7, ch['text']))
+    return words
+def tts(text, lang='fa', out='/home/user/nar.mp3', voice=None, rate='+0%'):
+    _ensure_tts(); voice = voice or VOICES[lang]
+    try:
+        _aio.get_running_loop(); import nest_asyncio; nest_asyncio.apply()
+    except RuntimeError:
+        pass
+    except ImportError:
+        subprocess.run(['pip', 'install', '-q', 'nest_asyncio'], check=True); import nest_asyncio; nest_asyncio.apply()
+    return _aio.get_event_loop().run_until_complete(_tts_async(text, voice, out, rate))
+def _groups(sentences, W):
+    toks = [s.split() for s in sentences]
+    if sum(len(t) for t in toks) == len(W):
+        out, k = [], 0
+        for t in toks: out.append(list(range(k, k + len(t)))); k += len(t)
+        return out, [t for t in toks]
+    out, disp, cur = [], [], []
+    for i, w in enumerate(W):
+        cur.append(i)
+        if len(cur) >= 7: out.append(cur); cur = []
+    if cur: out.append(cur)
+    return out, [[W[i][2] for i in g] for g in out]
+def narrated_video(sentences, out, lang='fa', kicker='', fmt='9x16', brand='alitaj', voice=None, rate='+0%', bed=0.07, outro=True, endcard=True, images=None):
+    """sentences: list of short sentences (script). images: list of image paths (one per sentence, cycled) or None. Returns (path, seconds)."""
+    ff = _ffmpeg(); rtl = lang == 'fa'; F = f if rtl else fL
+    sents = list(sentences) + ([OUTRO[(lang, brand)]] if outro else [])
+    W = tts(' '.join(sents), lang, out + '.mp3', voice, rate, sents=sents)
+    groups, disp = _groups(sents, W)
+    Wd, Ht = {'9x16': (1080, 1920), '4x5': (1080, 1350), '16x9': (1920, 1080)}[fmt]
+    if brand == 'lbs': BG1, BG2, ACC_, HI = (40, 6, 12), (92, 14, 24), (201, 169, 110), (232, 210, 160)
+    else: BG1, BG2, ACC_, HI = (9, 19, 36), (28, 48, 86), (201, 169, 110), (201, 169, 110)
+    CREAM, DIM = (247, 241, 229), (BG2[0] + 50, BG2[1] + 45, BG2[2] + 40)
+    kw = dict(direction='rtl', language='fa') if rtl else dict(direction='ltr')
+    def base(bg=None):
+        from PIL import ImageFilter
+        if bg is None:
+            im = Image.new('RGB', (Wd, Ht), BG1)
+            g = Image.new('L', (Wd, Ht), 0); ImageDraw.Draw(g).ellipse((-300, -200, Wd + 300, int(Ht * 0.6)), fill=110); g = g.filter(ImageFilter.GaussianBlur(220))
+            im = Image.composite(Image.new('RGB', (Wd, Ht), BG2), im, g)
+        else:
+            im = _bg_tone(bg, BG1)
+        d = ImageDraw.Draw(im)
+        d.rectangle((30, 30, Wd - 30, Ht - 30), outline=ACC_, width=3)
+        top = {'9x16': 150, '4x5': 110, '16x9': 80}[fmt]
+        d.text((Wd / 2, top), 'alitaj.de' if brand == 'alitaj' else 'LBS NordWest · Ali Tajfirooz', font=fL('Bold', 50 if brand == 'alitaj' else 40), fill=HI, anchor='mm')
+        if kicker: d.text((Wd / 2, top + 95), kicker, font=F('Bold', 44), fill=ACC_, anchor='mm', **kw)
+        d.line((Wd / 2 - 220, top + 150, Wd / 2 + 220, top + 150), fill=ACC_, width=2)
+        if brand == 'alitaj':
+            l1 = 'علی تاج‌فیروز · مشاوره‌ی مالی' if rtl else 'Ali Tajfirooz · Finanzberatung'
+            l2 = 'alitaj.de · WhatsApp +49 176 70 200 705'
+        else:
+            l1 = 'علی تاج‌فیروز · LBS NordWest' if rtl else 'Ali Tajfirooz · Bezirksleiter LBS NordWest'
+            l2 = '030 8431 556 · 0176 70 200 70 5'
+        d.text((Wd / 2, Ht - 190), l1, font=F('Bold', 38), fill=CREAM, anchor='mm', **(kw if rtl else {}))
+        d.text((Wd / 2, Ht - 130), l2, font=fL('Regular', 30), fill=HI, anchor='mm')
+        return im
+    BASE = base(); dd = ImageDraw.Draw(BASE)
+    _BGF = None
+    if images:
+        try:
+            srcs = [_cover(Image.open(p).convert('RGB'), int(Wd * 1.08), int(Ht * 1.08)) for p in images]
+            def _BGF(gi, zt):
+                big = srcs[min(gi, len(sents) - 2) % len(srcs)] if len(sents) > 1 else srcs[0]
+                z = 1.0 + 0.08 * max(0.0, min(1.0, zt)); cw, ch = big.width / z, big.height / z
+                x0, y0 = (big.width - cw) / 2, (big.height - ch) / 2
+                return base(big.crop((int(x0), int(y0), int(x0 + cw), int(y0 + ch))).resize((Wd, Ht)))
+        except Exception as ex:
+            print('images off', ex); _BGF = None
+    def layout(words, fs):
+        fnt = F('Black', fs); lines, w = [[]], 0; SP = int(fs * 0.3)
+        for i, wd in enumerate(words):
+            ww = dd.textlength(wd, font=fnt, **kw)
+            if lines[-1] and w + SP + ww > Wd - 180: lines.append([]); w = 0
+            lines[-1].append((i, wd, ww)); w += (SP if w else 0) + ww
+        return lines, SP
+    end = W[-1][0] + W[-1][1]; total = end + 0.4 + ((3.2 if brand == 'alitaj' else 2.6) if endcard else 0.6)
+    def frame(gi, upto, prog, zt=0.0):
+        words = disp[gi]; fs = {'9x16': 84, '4x5': 72, '16x9': 78}[fmt]
+        lines, SP = layout(words, fs)
+        while len(lines) > (5 if fmt == '9x16' else 4) and fs > 52: fs -= 6; lines, SP = layout(words, fs)
+        LH = int(fs * 1.6); im = _BGF(gi, zt) if _BGF else BASE.copy()
+        y0 = Ht / 2 - LH * (len(lines) - 1) / 2
+        if _BGF:
+            ov = Image.new('RGBA', (Wd, Ht), (0, 0, 0, 0))
+            ImageDraw.Draw(ov).rounded_rectangle((70, y0 - LH * 0.8, Wd - 70, y0 + LH * (len(lines) - 1) + LH * 0.8), radius=40, fill=BG1 + (190,), outline=ACC_ + (255,), width=3)
+            im = Image.alpha_composite(im.convert('RGBA'), ov).convert('RGB')
+        d = ImageDraw.Draw(im)
+        for li, ln in enumerate(lines):
+            tw = sum(x[2] for x in ln) + SP * (len(ln) - 1)
+            x = Wd / 2 + tw / 2 if rtl else Wd / 2 - tw / 2
+            for i, wd, ww in ln:
+                col = HI if i == upto else (CREAM if i < upto else DIM)
+                fnt = F('Black', fs + 8 if i == upto else fs)
+                cx = x - ww / 2 if rtl else x + ww / 2
+                d.text((cx, y0 + li * LH), wd, font=fnt, fill=col, anchor='mm', **kw)
+                x = x - ww - SP if rtl else x + ww + SP
+        by = Ht - 290
+        d.rounded_rectangle((120, by, Wd - 120, by + 12), radius=6, fill=DIM)
+        pw = int((Wd - 240) * prog)
+        if pw > 12: d.rounded_rectangle(((Wd - 120 - pw) if rtl else 120, by, (Wd - 120) if rtl else 120 + pw, by + 12), radius=6, fill=ACC_)
+        return im
+    kd = out + '_kf'; os.makedirs(kd, exist_ok=True); seq = []
+    p0 = f'{kd}/f000.jpg'; frame(0, -1, 0).save(p0, quality=90); seq.append((p0, W[0][0]))
+    flat = [(gi, j) for gi, g in enumerate(groups) for j in range(len(g))]
+    for k, (gi, j) in enumerate(flat):
+        st = W[k][0]; nx = W[k + 1][0] if k + 1 < len(W) else end + 0.4
+        p = f'{kd}/f{k + 1:03d}.jpg'; frame(gi, j, st / total, (st - W[groups[gi][0]][0]) / max(0.3, W[groups[gi][-1]][0] + W[groups[gi][-1]][1] - W[groups[gi][0]][0])).save(p, quality=90); seq.append((p, nx - st))
+    cta = BASE.copy(); d = ImageDraw.Draw(cta)
+    if brand == 'alitaj':
+        try:
+            lg = Image.open(io.BytesIO(requests.get(LOGO_URL, timeout=30).content)).convert('RGB')
+            s = {'9x16': 640, '4x5': 520, '16x9': 420}[fmt]; lg = lg.resize((s, s))
+            m = Image.new('L', (s, s), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, s, s), radius=40, fill=255)
+            cta.paste(lg, ((Wd - s) // 2, int(Ht / 2 - s / 2 - 90)), m); ty = int(Ht / 2 + s / 2 - 40)
+        except Exception as e:
+            print('logo fail', e); ty = Ht // 2
+        d.text((Wd / 2, ty), 'alitaj.de', font=fL('Black', 86), fill=HI, anchor='mm')
+        d.text((Wd / 2, ty + 90), 'کپشن را بخوانید 👇' .replace(' 👇', '') if rtl else 'Details in der Beschreibung', font=F('Bold', 44), fill=CREAM, anchor='mm', **kw)
+    else:
+        d.text((Wd / 2, Ht / 2 - 80), 'Ali Tajfirooz', font=fL('Black', 84), fill=HI, anchor='mm')
+        d.text((Wd / 2, Ht / 2 + 20), 'Bezirksleiter Berlin SüdWest', font=fL('Bold', 44), fill=CREAM, anchor='mm')
+        d.text((Wd / 2, Ht / 2 + 90), 'LBS NordWest', font=fL('Bold', 44), fill=CREAM, anchor='mm')
+        d.text((Wd / 2, Ht / 2 + 180), '030 8431 556 · 0176 70 200 70 5', font=fL('Regular', 38), fill=HI, anchor='mm')
+    pc = f'{kd}/cta.jpg'; (cta if endcard else frame(len(groups) - 1, 10**6, 1.0)).save(pc, quality=92); seq.append((pc, total - (end + 0.4)))
+    lst = f'{kd}/list.txt'
+    with open(lst, 'w') as fh:
+        for p, du in seq: fh.write(f"file '{p}'\nduration {max(du, 0.04):.3f}\n")
+        fh.write(f"file '{seq[-1][0]}'\n")
+    sound_528(out + '.wav', seconds=int(total) + 1)
+    cmd = [ff, '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', out + '.mp3', '-i', out + '.wav',
+           '-filter_complex', f'[2:a]volume={bed}[a2];[1:a]volume=1.0,apad[a1];[a1][a2]amix=inputs=2:duration=shortest:normalize=0,atrim=0:{total:.2f}[a]',
+           '-map', '0:v', '-map', '[a]', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '1',
+           '-x264-params', 'rc-lookahead=5:sync-lookahead=0', '-crf', '22', '-c:a', 'aac', '-b:a', '160k', '-t', f'{total:.2f}', out]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(r.stderr[-500:])
+    return out, round(total, 1)
+
+def tt_post(mp4_path, caption, account='tiktok_weam-alp'):
+    """TikTok: try direct public post; if app not yet audited, fall back to inbox draft. Returns (mode, result, error)."""
+    res, err = upload_local_file(mp4_path)
+    if err: return None, None, err
+    fv = {'name': os.path.basename(mp4_path), 'mimetype': 'video/mp4', 's3key': res['s3key']}
+    r, e = run_composio_tool('TIKTOK_UPLOAD_VIDEO', {'file_to_upload': fv, 'publish': True, 'privacy_level': 'PUBLIC_TO_EVERYONE', 'caption': caption[:2200]}, account=account)
+    if not e and 'error' not in str((r or {}).get('data', {})).lower()[:200]: return 'direct', r, None
+    r2, e2 = run_composio_tool('TIKTOK_UPLOAD_VIDEO', {'file_to_upload': fv, 'publish': False}, account=account)
+    return ('draft', r2, e2)
+
+def tg_video(video_url, caption, cover_path=None, chat=None):
+    """Telegram 'Deutsche Hilfe': Composio has no sendVideo, so post caption + playable link (YouTube Short shows inline player).
+    If no video_url (e.g. YouTube quota), send cover_path as photo with caption instead. Long captions continue as reply."""
+    if video_url:
+        txt = caption.rstrip() + '\n\n🎬 ویدیو: ' + video_url
+        a = {'chat_id': chat or CHAT, 'text': txt[:4096], 'disable_web_page_preview': False}
+        return run_composio_tool('TELEGRAM_SEND_MESSAGE', a, account=ACC)
+    if cover_path:
+        r, e = send_photo(cover_path, caption[:1024])
+        if not e and len(caption) > 1024:
+            import json as _j
+            m = _re2.search(r'"message_id":\s*(\d+)', _j.dumps(r))
+            send_text(caption[1024:5100], reply_to=int(m.group(1)) if m else None)
+        return r, e
+    return send_text(caption)
+
+
+# --- Long YouTube video (Ali, 22.11.2026): ~10 min, 16:9, chapters; render one part per cell, then join ---
+def long_part(i, title, sentences, base='/home/user/long', lang='fa', brand='alitaj', last=False):
+    """Render chapter i (one cell each). Returns (path, seconds)."""
+    return narrated_video(sentences, f'{base}_{i:02d}.mp4', lang, kicker=title, fmt='16x9', brand=brand, outro=last, endcard=last)
+def long_join(parts, out='/home/user/long.mp4', titles=None):
+    """parts: list of (path, seconds). Joins without re-encoding. Returns (out, chapters_text)."""
+    lst = out + '.txt'
+    with open(lst, 'w') as fh:
+        for p, _ in parts: fh.write(f"file '{p}'\n")
+    r = subprocess.run([_ffmpeg(), '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', '-movflags', '+faststart', out], capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(r.stderr[-400:])
+    t, ch = 0.0, []
+    for k, (p, s) in enumerate(parts):
+        ch.append(f"{int(t // 60)}:{int(t % 60):02d} {titles[k] if titles else ''}".strip()); t += s
+    return out, '\n'.join(ch)
+
+
+# --- Gemini TTS (Ali, 22.11.2026): free tier via own Composio account; voice='gemini:<Name>' in narrated_video ---
+GEM_ACC = 'gemini_soral-baho'
+GEM_MODEL = 'gemini-3.1-flash-tts-preview'
+GEM_STYLE = {'fa': "Read the following Persian (Farsi) text in a warm, friendly, energetic and engaging tone, like a popular Persian YouTube presenter talking directly to the viewer, with natural intonation and a smile in the voice, never robotic. Natural Tehrani pronunciation. Short natural pause after each sentence:\n",
+             'de': "Lies den folgenden deutschen Text warm, freundlich, lebendig und vertrauenswürdig vor, wie ein sympathischer YouTube-Moderator, der direkt mit dem Zuschauer spricht, nie roboterhaft. Kurze natürliche Pause nach jedem Satz:\n"}
+def _gem_tts_core(sents, lang, out, vname):
+    import base64 as _b64, numpy as _np2
+    b64 = globals().pop('_GEM_CACHE', None)
+    if not b64:
+        body = {'contents': [{'parts': [{'text': GEM_STYLE[lang] + '\n'.join(sents)}]}],
+                'generationConfig': {'responseModalities': ['AUDIO'], 'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': vname}}}}}
+        r, e = proxy_execute('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + GEM_MODEL + ':generateContent', 'gemini', body=body)
+        d = r if isinstance(r, dict) and 'candidates' in r else (r or {}).get('data') or {}
+        try: b64 = d['candidates'][0]['content']['parts'][0]['inlineData']['data']
+        except Exception: raise RuntimeError('gemini tts: ' + str(e or r)[:300])
+    raw = _b64.b64decode(b64); pcm = out + '.pcm'; open(pcm, 'wb').write(raw)
+    subprocess.run([_ffmpeg(), '-y', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', pcm, '-b:a', '160k', out], capture_output=True)
+    a = _np2.frombuffer(raw, dtype=_np2.int16).astype(_np2.float32); os.remove(pcm)
+    hop = 480; n = len(a) // hop; rms = _np2.sqrt((a[:n * hop].reshape(n, hop) ** 2).mean(1)); thr = max(rms.max() * 0.04, 80)
+    sil = rms < thr; voiced = _np2.where(~sil)[0]; t0, t1 = voiced[0] * 0.02, (voiced[-1] + 1) * 0.02
+    runs, k = [], 0
+    while k < n:
+        if sil[k]:
+            j = k
+            while j < n and sil[j]: j += 1
+            if k * 0.02 > t0 and j * 0.02 < t1 and (j - k) >= 6: runs.append((j - k, (k + j) / 2 * 0.02))
+            k = j
+        else: k += 1
+    cuts = sorted(m for _, m in sorted(runs, reverse=True)[:max(0, len(sents) - 1)])
+    if len(cuts) < len(sents) - 1:
+        tot = sum(len(s) for s in sents); acc = 0; cuts = []
+        for s in sents[:-1]: acc += len(s); cuts.append(t0 + (t1 - t0) * acc / tot)
+    bounds = [t0] + cuts + [t1]; W = []
+    for i, s in enumerate(sents):
+        ws = s.split(); a0, a1 = bounds[i] + (0.08 if i else 0), bounds[i + 1] - (0.12 if i < len(sents) - 1 else 0)
+        wt = [len(w) + 1 for w in ws]; T = sum(wt); c = a0
+        for w, x in zip(ws, wt):
+            d = (a1 - a0) * x / T; W.append((c, d, w)); c += d
+    return W
+_tts_edge = tts
+def tts(text, lang='fa', out='/home/user/nar.mp3', voice=None, rate='+0%', sents=None):
+    if voice and str(voice).startswith('gemini:'):
+        return _gem_tts(sents or [text], lang, out, voice.split(':', 1)[1])
+    return _tts_edge(text, lang, out, voice, rate)
+
+
+# --- Image backgrounds (Ali, 22.11.2026): photo + brand navy tone, gold frame stays; Ken-Burns zoom per sentence ---
+def _cover(im, w, h):
+    r = max(w / im.width, h / im.height); im = im.resize((int(im.width * r) + 1, int(im.height * r) + 1))
+    x, y = (im.width - w) // 2, (im.height - h) // 2; return im.crop((x, y, x + w, y + h))
+def _bg_tone(img, BG1):
+    from PIL import ImageEnhance
+    img = ImageEnhance.Color(img).enhance(0.9)
+    im = Image.blend(img, Image.new('RGB', img.size, BG1), 0.38)
+    w, h = im.size; g = Image.new('L', (1, h))
+    for y in range(h):
+        t = y / h; g.putpixel((0, y), int(235 * max(0, 1 - t / 0.22) ** 1.2 + 235 * max(0, (t - 0.78) / 0.22) ** 1.2))
+    return Image.composite(Image.new('RGB', im.size, BG1), im, g.resize((w, h)))
+def pol_image(prompt, out, w=1080, h=1920, seed=1, tries=4):
+    """Free image (pollinations.ai, 1 image / 45 s per IP). Returns path or None."""
+    import urllib.parse as _up
+    for _ in range(tries):
+        u = 'https://image.pollinations.ai/prompt/' + _up.quote(prompt + ', photorealistic, cinematic, high detail, no text, no letters, no logos') + f'?width={w}&height={h}&nologo=true&seed={seed}'
+        try:
+            rr = requests.get(u, timeout=90)
+            if rr.status_code == 200 and rr.content[:2] == b'\xff\xd8': open(out, 'wb').write(rr.content); return out
+        except Exception: pass
+        time.sleep(31)
+    return None
+
+# --- Voice default (Ali, 22.11.2026): Gemini voices Charon / Puck / Orus rotating; fallback edge-tts on quota/error ---
+GEM_VOICES = ['Charon', 'Puck', 'Orus']
+_GEM_OFF = False
+def _gem_pick(key):
+    import hashlib, datetime as _d
+    h = int(hashlib.md5((str(key) + _d.date.today().isoformat()).encode()).hexdigest(), 16)
+    return GEM_VOICES[h % len(GEM_VOICES)]
+def tts(text, lang='fa', out='/home/user/nar.mp3', voice=None, rate='+0%', sents=None):
+    global _GEM_OFF
+    v = voice
+    if v is None and not _GEM_OFF: v = 'gemini:' + _gem_pick(out)
+    if v and str(v).startswith('gemini:'):
+        try: return _gem_tts(sents or [text], lang, out, v.split(':', 1)[1])
+        except Exception as ex:
+            print('gemini -> edge fallback:', str(ex)[:160])
+            if '429' in str(ex) or 'RESOURCE_EXHAUSTED' in str(ex) or 'quota' in str(ex).lower(): _GEM_OFF = True
+        return _tts_edge(text, lang, out, None, rate)
+    return _tts_edge(text, lang, out, v, rate)
+
+
+# --- Image pool (Ali, 22.11.2026): https://raw.githubusercontent.com/AliTaJde/alitaj-media/main/kit/bildpool/index.json = [{"f": file, "t": "english tags"}]
+POOL_URL = 'https://raw.githubusercontent.com/AliTaJde/alitaj-media/main/kit/bildpool/'
+def pool_pick(text, n=3, exclude_lbs=False):
+    """Pick n pool images matching the text (Persian/German ok, via invoke_llm). Returns local paths."""
+    import random as _r
+    try: idx = requests.get(POOL_URL + 'index.json', timeout=20).json()
+    except Exception: return []
+    if not idx: return []
+    ids = []
+    try:
+        q = ('Pick the ' + str(n) + ' best matching background photos for a short video with this script. Answer ONLY with a JSON array of numbers.\nSCRIPT:\n' + text[:1500] + '\nPHOTOS:\n' + '\n'.join(f'{i}: {x["t"]}' for i, x in enumerate(idx)))
+        a, e = invoke_llm(q)
+        ids = [int(i) for i in json.loads(_re2.search(r'\[[^\]]*\]', a).group(0)) if 0 <= int(i) < len(idx)][:n]
+    except Exception as ex: print('pool llm', ex)
+    while len(ids) < min(n, len(idx)):
+        c = _r.randrange(len(idx))
+        if c not in ids: ids.append(c)
+    out = []
+    for i in ids:
+        p = f'/home/user/pool_{idx[i]["f"]}'
+        if not os.path.exists(p):
+            try: open(p, 'wb').write(requests.get(POOL_URL + idx[i]['f'], timeout=30).content)
+            except Exception: continue
+        out.append(p)
+    return out
+_nv_inner = narrated_video
+def narrated_video(sentences, out, lang='fa', kicker='', fmt='9x16', brand='alitaj', voice=None, rate='+0%', bed=0.07, outro=True, endcard=True, images='auto'):
+    if images == 'auto':
+        try: images = pool_pick(kicker + '\n' + '\n'.join(sentences), n=min(4, max(2, len(sentences) // 3)))
+        except Exception as ex: print('pool off', ex); images = None
+    return _nv_inner(sentences, out, lang, kicker, fmt, brand, voice, rate, bed, outro, endcard, images or None)
+
+
+# --- Smooth image video (Ali, 22.11.2026): bg pan via ffmpeg 30 fps (no jitter) + transparent text layer + warm music bed ---
+def music_bed(out, seconds, vol=1.0, seed=None):
+    """Warm, soft chord-pad music (Am-F-C-G, 84 bpm) with gentle pulse. Free, generated locally."""
+    import numpy as _n, wave as _w
+    sr = 44100; N = int(sr * seconds); t = _n.arange(N) / sr
+    bpm = 84; beat = 60 / bpm; bar = beat * 4
+    chords = [[57, 60, 64, 69], [53, 57, 60, 65], [48, 52, 55, 60], [55, 59, 62, 67]]
+    f = lambda m: 440 * 2 ** ((m - 69) / 12)
+    y = _n.zeros(N)
+    for b in range(int(seconds / bar) + 1):
+        ch = chords[b % 4]; s0 = int(b * bar * sr); s1 = min(N, int((b + 1) * bar * sr + 0.6 * sr))
+        if s0 >= N: break
+        tt = t[s0:s1] - b * bar; env = _n.minimum(1, tt / 0.8) * _n.exp(-_n.maximum(0, tt - bar) * 3)
+        for m in ch:
+            for d in (-0.08, 0.08):
+                y[s0:s1] += 0.05 * env * _n.sin(2 * _n.pi * f(m) * (1 + d / 100) * tt)
+        bm = f(ch[0] - 12)
+        y[s0:s1] += 0.07 * env * _n.sin(2 * _n.pi * bm * tt)
+        for k in range(4):
+            p0 = int((b * bar + k * beat) * sr)
+            if p0 >= N: break
+            L = min(N - p0, int(0.35 * sr)); tk = _n.arange(L) / sr
+            y[p0:p0 + L] += 0.10 * _n.sin(2 * _n.pi * (55 + 60 * _n.exp(-tk * 30)) * tk) * _n.exp(-tk * 9)
+            h0 = int((b * bar + k * beat + beat / 2) * sr)
+            if h0 < N:
+                Lh = min(N - h0, int(0.05 * sr)); y[h0:h0 + Lh] += 0.012 * _n.random.RandomState(k).randn(Lh) * _n.exp(-_n.arange(Lh) / sr * 60)
+    fade = _n.minimum(1, _n.minimum(t / 1.5, (seconds - t) / 2.0)); y *= fade
+    y = y / (_n.abs(y).max() + 1e-9) * 0.8 * vol
+    st = _n.stack([y, _n.roll(y, 300)], 1)
+    with _w.open(out, 'wb') as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr); w.writeframes((st * 32767).astype(_n.int16).tobytes())
+    return out
+
+def _nv_img(sentences, out, lang, kicker, fmt, brand, voice, rate, bed, outro, endcard, images):
+    ff = _ffmpeg(); rtl = lang == 'fa'; F = f if rtl else fL
+    sents = list(sentences) + ([OUTRO[(lang, brand)]] if outro else [])
+    W = tts(' '.join(sents), lang, out + '.mp3', voice, rate, sents=sents)
+    groups, disp = _groups(sents, W)
+    Wd, Ht = {'9x16': (1080, 1920), '4x5': (1080, 1350), '16x9': (1920, 1080)}[fmt]
+    if brand == 'lbs': BG1, BG2, ACC_, HI = (40, 6, 12), (92, 14, 24), (201, 169, 110), (232, 210, 160)
+    else: BG1, BG2, ACC_, HI = (9, 19, 36), (28, 48, 86), (201, 169, 110), (201, 169, 110)
+    CREAM, DIM = (247, 241, 229), (150, 160, 180)
+    kw = dict(direction='rtl', language='fa') if rtl else dict(direction='ltr')
+    top = {'9x16': 150, '4x5': 110, '16x9': 80}[fmt]
+    def chrome(im):
+        d = ImageDraw.Draw(im)
+        d.rectangle((30, 30, Wd - 30, Ht - 30), outline=ACC_ + (255,), width=3)
+        d.text((Wd / 2, top), 'alitaj.de' if brand == 'alitaj' else 'LBS NordWest · Ali Tajfirooz', font=fL('Bold', 50 if brand == 'alitaj' else 40), fill=HI, anchor='mm')
+        if kicker: d.text((Wd / 2, top + 95), kicker, font=F('Bold', 44), fill=ACC_, anchor='mm', **kw)
+        d.line((Wd / 2 - 220, top + 150, Wd / 2 + 220, top + 150), fill=ACC_, width=2)
+        if brand == 'alitaj':
+            l1 = 'علی تاج‌فیروز · مشاوره‌ی مالی' if rtl else 'Ali Tajfirooz · Finanzberatung'; l2 = 'alitaj.de · WhatsApp +49 176 70 200 705'
+        else:
+            l1 = 'علی تاج‌فیروز · LBS NordWest' if rtl else 'Ali Tajfirooz · Bezirksleiter LBS NordWest'; l2 = '030 8431 556 · 0176 70 200 70 5'
+        d.text((Wd / 2, Ht - 190), l1, font=F('Bold', 38), fill=CREAM, anchor='mm', **(kw if rtl else {}))
+        d.text((Wd / 2, Ht - 130), l2, font=fL('Regular', 30), fill=HI, anchor='mm')
+        return im
+    OVB = chrome(Image.new('RGBA', (Wd, Ht), (0, 0, 0, 0)))
+    dd = ImageDraw.Draw(Image.new('RGB', (8, 8)))
+    def layout(words, fs):
+        fnt = F('Black', fs); lines, w = [[]], 0; SP = int(fs * 0.3)
+        for i, wd in enumerate(words):
+            ww = dd.textlength(wd, font=fnt, **kw)
+            if lines[-1] and w + SP + ww > Wd - 200: lines.append([]); w = 0
+            lines[-1].append((i, wd, ww)); w += (SP if w else 0) + ww
+        return lines, SP
+    end = W[-1][0] + W[-1][1]; total = end + 0.4 + ((3.2 if brand == 'alitaj' else 2.6) if endcard else 0.6)
+    def frame(gi, upto, prog):
+        words = disp[gi]; fs = {'9x16': 84, '4x5': 72, '16x9': 78}[fmt]
+        lines, SP = layout(words, fs)
+        while len(lines) > (5 if fmt == '9x16' else 4) and fs > 52: fs -= 6; lines, SP = layout(words, fs)
+        LH = int(fs * 1.6); im = OVB.copy(); d = ImageDraw.Draw(im)
+        y0 = Ht / 2 - LH * (len(lines) - 1) / 2
+        d.rounded_rectangle((70, y0 - LH * 0.8, Wd - 70, y0 + LH * (len(lines) - 1) + LH * 0.8), radius=40, fill=BG1 + (195,), outline=ACC_ + (255,), width=3)
+        for li, ln in enumerate(lines):
+            tw = sum(x[2] for x in ln) + SP * (len(ln) - 1)
+            x = Wd / 2 + tw / 2 if rtl else Wd / 2 - tw / 2
+            for i, wd, ww in ln:
+                col = HI if i == upto else (CREAM if i < upto else DIM)
+                cx = x - ww / 2 if rtl else x + ww / 2
+                d.text((cx, y0 + li * LH), wd, font=F('Black', fs + 8 if i == upto else fs), fill=col, anchor='mm', **kw)
+                x = x - ww - SP if rtl else x + ww + SP
+        by = Ht - 290
+        d.rounded_rectangle((120, by, Wd - 120, by + 12), radius=6, fill=(80, 90, 110, 200))
+        pw = int((Wd - 240) * prog)
+        if pw > 12: d.rounded_rectangle(((Wd - 120 - pw) if rtl else 120, by, (Wd - 120) if rtl else 120 + pw, by + 12), radius=6, fill=ACC_ + (255,))
+        return im
+    kd = out + '_kf'; os.makedirs(kd, exist_ok=True); seq = []
+    p0 = f'{kd}/f000.png'; frame(0, -1, 0).save(p0, compress_level=1); seq.append((p0, W[0][0]))
+    flat = [(gi, j) for gi, g in enumerate(groups) for j in range(len(g))]
+    for k, (gi, j) in enumerate(flat):
+        st = W[k][0]; nx = W[k + 1][0] if k + 1 < len(W) else end + 0.4
+        p = f'{kd}/f{k + 1:03d}.png'; frame(gi, j, st / total).save(p, compress_level=1); seq.append((p, nx - st))
+    # end card (opaque)
+    cta = Image.new('RGB', (Wd, Ht), BG1); g = Image.new('L', (Wd, Ht), 0)
+    from PIL import ImageFilter
+    ImageDraw.Draw(g).ellipse((-300, -200, Wd + 300, int(Ht * 0.6)), fill=110); g = g.filter(ImageFilter.GaussianBlur(160))
+    cta = Image.composite(Image.new('RGB', (Wd, Ht), BG2), cta, g).convert('RGBA'); cta = Image.alpha_composite(cta, OVB); d = ImageDraw.Draw(cta)
+    if brand == 'alitaj':
+        try:
+            lg = Image.open(io.BytesIO(requests.get(LOGO_URL, timeout=30).content)).convert('RGB')
+            s = {'9x16': 640, '4x5': 520, '16x9': 420}[fmt]; lg = lg.resize((s, s))
+            m = Image.new('L', (s, s), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, s, s), radius=40, fill=255)
+            cta.paste(lg, ((Wd - s) // 2, int(Ht / 2 - s / 2 - 90)), m); ty = int(Ht / 2 + s / 2 - 40)
+        except Exception as e:
+            ty = Ht // 2
+        d.text((Wd / 2, ty), 'alitaj.de', font=fL('Black', 86), fill=HI, anchor='mm')
+        d.text((Wd / 2, ty + 90), 'کپشن را بخوانید' if rtl else 'Details in der Beschreibung', font=F('Bold', 44), fill=CREAM, anchor='mm', **kw)
+    else:
+        d.text((Wd / 2, Ht / 2 - 80), 'Ali Tajfirooz', font=fL('Black', 84), fill=HI, anchor='mm')
+        d.text((Wd / 2, Ht / 2 + 20), 'Bezirksleiter Berlin SüdWest', font=fL('Bold', 44), fill=CREAM, anchor='mm')
+        d.text((Wd / 2, Ht / 2 + 90), 'LBS NordWest', font=fL('Bold', 44), fill=CREAM, anchor='mm')
+        d.text((Wd / 2, Ht / 2 + 180), '030 8431 556 · 0176 70 200 70 5', font=fL('Regular', 38), fill=HI, anchor='mm')
+    pc = f'{kd}/cta.png'; cta.save(pc, compress_level=1); seq.append((pc, total - (end + 0.4)))
+    lst = f'{kd}/list.txt'
+    with open(lst, 'w') as fh:
+        for p, du in seq: fh.write(f"file '{p}'\nduration {max(du, 0.04):.3f}\n")
+        fh.write(f"file '{seq[-1][0]}'\n")
+    # background segments per sentence group
+    starts = [0.0] + [W[g[0]][0] for g in groups[1:]]; ends = starts[1:] + [total]
+    srcs = [Image.open(p).convert('RGB') for p in images]
+    PW = int(Wd * 1.14); bgin = []
+    for gi in range(len(groups)):
+        src = srcs[min(gi, max(0, len(sents) - 2)) % len(srcs)]
+        bp = f'{kd}/bg{gi:02d}.jpg'
+        _bg_tone(_cover(src, PW, Ht), BG1).save(bp, quality=90); bgin.append((bp, max(0.1, ends[gi] - starts[gi])))
+    wav = out + '.wav'; music_bed(wav, int(total) + 2)
+    cmd = [ff, '-y']
+    for bp, du in bgin: cmd += ['-loop', '1', '-t', f'{du:.3f}', '-i', bp]
+    nb = len(bgin)
+    cmd += ['-f', 'concat', '-safe', '0', '-i', lst, '-i', out + '.mp3', '-i', wav]
+    fc = ''
+    for i, (bp, du) in enumerate(bgin):
+        xe = f'(iw-{Wd})*t/{du:.3f}' if i % 2 == 0 else f'(iw-{Wd})*(1-t/{du:.3f})'
+        fc += f"[{i}:v]crop={Wd}:{Ht}:'{xe}':0,fps=30,setsar=1,format=yuv420p[b{i}];"
+    fc += ''.join(f'[b{i}]' for i in range(nb)) + f'concat=n={nb}:v=1:a=0[bg];'
+    fc += f'[{nb}:v]fps=30,format=rgba[tx];[bg][tx]overlay=0:0:format=auto,format=yuv420p[v];'
+    fc += f'[{nb + 2}:a]volume={bed}[a2];[{nb + 1}:a]volume=1.0,apad[a1];[a1][a2]amix=inputs=2:duration=shortest:normalize=0,atrim=0:{total:.2f}[a]'
+    cmd += ['-filter_complex', fc, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2',
+            '-crf', '23', '-c:a', 'aac', '-b:a', '160k', '-t', f'{total:.2f}', '-movflags', '+faststart', out]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(r.stderr[-700:])
+    return out, round(total, 1)
+
+def narrated_video(sentences, out, lang='fa', kicker='', fmt='9x16', brand='alitaj', voice=None, rate='+0%', bed=0.10, outro=True, endcard=True, images='auto'):
+    if images == 'auto':
+        try: images = pool_pick(kicker + '\n' + '\n'.join(sentences), n=min(4, max(2, len(sentences) // 3)))
+        except Exception as ex: print('pool off', ex); images = None
+    if images:
+        try: return _nv_img(sentences, out, lang, kicker, fmt, brand, voice, rate, bed, outro, endcard, images)
+        except Exception as ex: print('image video failed, fallback:', str(ex)[:300])
+    return _nv_inner(sentences, out, lang, kicker, fmt, brand, voice, rate, 0.07, outro, endcard, None)
+
+
+# --- ONLY Gemini voices (Ali, 22.11.2026): Charon / Puck / Orus / Kore. NO other TTS engine anywhere. ---
+# Each Gemini TTS model has its own free daily quota -> try models in order. If all are exhausted: video WITHOUT voice (music + text only).
+GEM_VOICES = ['Charon', 'Puck', 'Orus', 'Kore']
+GEM_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
+_GEM_DEAD = set()
+NO_VOICE = False
+def _gem_call(text, vname):
+    last = None
+    for m in GEM_MODELS:
+        if m in _GEM_DEAD: continue
+        body = {'contents': [{'parts': [{'text': text}]}],
+                'generationConfig': {'responseModalities': ['AUDIO'], 'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': vname}}}}}
+        r, e = proxy_execute('POST', 'https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', 'gemini', body=body)
+        d = r if isinstance(r, dict) and 'candidates' in r else (r or {}).get('data') or {}
+        try: return d['candidates'][0]['content']['parts'][0]['inlineData']['data']
+        except Exception:
+            last = str(e or r)[:200]
+            if '429' in last or 'RESOURCE_EXHAUSTED' in last or 'quota' in last.lower() or '404' in last: _GEM_DEAD.add(m)
+    raise RuntimeError('gemini all models failed: ' + str(last))
+def _gem_tts(sents, lang, out, vname):
+    globals()['_GEM_CACHE'] = _gem_call(GEM_STYLE[lang] + '\n'.join(sents), vname)
+    return _gem_tts_core(sents, lang, out, vname)
+def _silent_timing(sents, lang, out):
+    """No voice available: silent track + reading-speed word timings (music carries the video)."""
+    global NO_VOICE
+    NO_VOICE = True
+    W = []; c = 0.6; wps = 2.3 if lang == 'fa' else 2.6
+    for s in sents:
+        for w in s.split():
+            d = max(0.28, len(w) / (5.0 * wps)); W.append((c, d, w)); c += d
+        c += 0.35
+    subprocess.run([_ffmpeg(), '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', f'{c + 0.5:.2f}', '-b:a', '64k', out], capture_output=True)
+    return W
+def tts(text, lang='fa', out='/home/user/nar.mp3', voice=None, rate='+0%', sents=None):
+    v = voice if (voice and str(voice).startswith('gemini:')) else 'gemini:' + _gem_pick(out)
+    try: return _gem_tts(sents or [text], lang, out, v.split(':', 1)[1])
+    except Exception as ex:
+        print('Gemini nicht verfuegbar -> Video ohne Stimme:', str(ex)[:160])
+        return _silent_timing(sents or [text], lang, out)
+
+
+# --- Unsplash attribution (Ali, 22.11.2026): credits of pool photos used in the last video are appended automatically ---
+LAST_CREDITS = []
+_pool_pick_inner = pool_pick
+def pool_pick(text, n=3, exclude_lbs=False):
+    global LAST_CREDITS
+    paths = _pool_pick_inner(text, n, exclude_lbs)
+    try:
+        idx = {x['f']: x for x in requests.get(POOL_URL + 'index.json', timeout=20).json()}
+        LAST_CREDITS = sorted({idx[os.path.basename(p).replace('pool_', '')].get('credit') for p in paths if idx.get(os.path.basename(p).replace('pool_', ''), {}).get('credit')})
+    except Exception: LAST_CREDITS = []
+    return paths
+def _credit_line(fa=True):
+    if not LAST_CREDITS: return ''
+    return ('\n📷 ' + ('عکس‌ها: ' if fa else 'Fotos: ') + ', '.join(LAST_CREDITS))
+_yt_upload_inner = yt_upload
+def yt_upload(mp4_path, title, description, tags, privacy='public', category='27'):
+    return _yt_upload_inner(mp4_path, title, (description + _credit_line(_re2.search('[؀-ۿ]', description or '') is not None))[:4900], tags, privacy, category)
+_li_inner = li_video_post
+def li_video_post(mp4_path, commentary, title=None):
+    return _li_inner(mp4_path, (commentary + _credit_line(_re2.search('[؀-ۿ]', commentary or '') is not None))[:3000], title)
+_tt_inner = tt_post
+def tt_post(mp4_path, caption, account='tiktok_weam-alp'):
+    return _tt_inner(mp4_path, (caption + _credit_line(_re2.search('[؀-ۿ]', caption or '') is not None))[:2200], account)
+
+# TIKTOK_PAUSE (Ali 09.12.2026): kein TikTok-Upload bis zur App-Freigabe durch TikTok.
+TIKTOK_PAUSED = True
+def tt_post(mp4, caption, *a, **k):
+    print('TikTok: pausiert bis zur App-Freigabe (Ali 09.12.2026) - nichts gesendet')
+    return 'skipped', None, 'tiktok paused until app review approval'

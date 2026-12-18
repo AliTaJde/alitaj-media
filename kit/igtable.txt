@@ -1,0 +1,64 @@
+# igtable.txt – Zusatz zu iglux.txt (erst iglux laden). Erstellt 28.11.2026 auf Wunsch Ali.
+import datetime as _dt
+LEVEL_EXPLAIN=['R1 یعنی «سقفِ احتمالی»: اگه طلا بالا بره، احتمالاً نزدیکِ این عدد ترمز می‌کنه.','S1 یعنی «کفِ احتمالی»: اگه طلا پایین بیاد، احتمالاً نزدیکِ این عدد می‌ایسته.','پیوت یعنی «نقطه‌ی وسط»: قیمت بالای اون = بازار قوی‌تر، زیرِ اون = ضعیف‌تر.']
+def fa_conv(t, usd, eur):
+    u=t/usd; e=t/eur
+    du=0 if u>=100 else (1 if u>=10 else 2); de=0 if e>=100 else (1 if e>=10 else 2)
+    return f"{u:,.{du}f}", f"{e:,.{de}f}"
+def table_story(image, date_fa, headline, sub, rows, foot1, foot2=None, out='/home/user/ig/table.jpg', cta='تحلیلِ کامل: لینکِ بیو'):
+    """Preisliste: rows=[(name, toman, dollar, euro)] max 9, Strings mit lateinischen Ziffern. Label max ~12 Zeichen."""
+    st=next(bg_frames(image,1)); ov=Image.new('RGBA',(W_,H_),(0,0,0,0)); frame_chrome(ImageDraw.Draw(ov),date_fa,'اتاق طلای تاج'); st.alpha_composite(ov); st.alpha_composite(vignette())
+    rows=rows[:9]; n=len(rows); rh=104; top=400; h=230+n*rh; panel(st,(50,top,1030,top+h),200); d=ImageDraw.Draw(st)
+    d.text((W_//2,top+60),headline,font=f('Black',58),fill=GOLD_L,anchor='mm',direction='rtl')
+    d.text((W_//2,top+125),sub,font=f('Regular',32),fill=CREAM+(200,),anchor='mm',direction='rtl')
+    hy=top+190; X={'l':1000,'t':655,'u':405,'e':175}
+    for k,txt in [('l','نام'),('t','تومان'),('u','دلار $'),('e','یورو €')]:
+        d.text((X[k],hy),txt,font=f('Bold',36),fill=GOLD,anchor='rm' if k=='l' else 'mm',direction='rtl')
+    d.line((80,hy+35,1000,hy+35),fill=GOLD+(160,),width=2)
+    for j,(l,t,u,e) in enumerate(rows):
+        yy=hy+35+rh*j+rh//2+5
+        if j: d.line((80,yy-rh//2,1000,yy-rh//2),fill=GOLD+(60,),width=1)
+        d.text((X['l'],yy),l,font=f('Bold',40 if len(l)<14 else 34),fill=CREAM,anchor='rm',direction='rtl')
+        d.text((X['t'],yy),t,font=f('Black',42 if len(t)<12 else 36),fill=GOLD_L,anchor='mm')
+        d.text((X['u'],yy),u,font=f('Bold',38),fill=CREAM,anchor='mm'); d.text((X['e'],yy),e,font=f('Bold',38),fill=CREAM,anchor='mm')
+    y2=top+h
+    if foot1: d.text((W_//2,y2+55),foot1,font=f('Regular',30),fill=CREAM+(200,),anchor='mm',direction='rtl')
+    if foot2: d.text((W_//2,y2+105),foot2,font=f('Regular',30),fill=CREAM+(200,),anchor='mm',direction='rtl')
+    if cta: panel(st,(200,1600,880,1720),255); ImageDraw.Draw(st).text((W_//2,1660),cta,font=f('Black',48),fill=GOLD_L,anchor='mm',direction='rtl')
+    ImageDraw.Draw(st).text((W_//2,1790),'@alitaj.de',font=f('Black',44),fill=GOLD,anchor='mm')
+    st.convert('RGB').save(out,quality=92); return out
+def levels_story(image, date_fa, headline, rows, explain=None, note='تحلیلِ شخصی؛ پیشنهادِ خرید یا فروش نیست', cta='ایمیلِ رایگان: لینکِ بیو', out='/home/user/ig/levels.jpg'):
+    """Marken-Story mit Pflicht-Erklaerung unten. rows=[(label,value,change)] max 5. explain=Liste kurzer Saetze (Standard LEVEL_EXPLAIN)."""
+    explain=explain or LEVEL_EXPLAIN
+    st=next(bg_frames(image,1)); ov=Image.new('RGBA',(W_,H_),(0,0,0,0)); frame_chrome(ImageDraw.Draw(ov),date_fa,'اتاق طلای تاج'); st.alpha_composite(ov); st.alpha_composite(vignette())
+    rows=rows[:5]; top=330; h=170+len(rows)*118; panel(st,(70,top,1010,top+h),190); d=ImageDraw.Draw(st)
+    d.text((W_//2,top+70),headline,font=f('Black',58 if len(headline)<24 else 46),fill=GOLD_L,anchor='mm',direction='rtl')
+    for j,(l,v,c) in enumerate(rows):
+        yy=top+180+j*118; d.line((130,yy+55,950,yy+55),fill=GOLD+(80,),width=1)
+        d.text((950,yy),l,font=f('Bold',44),fill=CREAM,anchor='rm',direction='rtl'); d.text((470,yy),str(v),font=f('Black',50),fill=GOLD_L,anchor='mm')
+        c=str(c or '')
+        if _re.match(r'^[+\-]\d',c): up=c.startswith('+'); tri(d,165,yy,16,up); d.text((190,yy),c,font=f('Bold',38),fill=UP if up else DOWN,anchor='lm')
+        elif c: d.text((150,yy),c,font=f('Bold',36),fill=CREAM+(180,),anchor='lm',direction='rtl')
+    y=top+h+30; eh=70+len(explain)*58; panel(st,(70,y,1010,y+eh),215); d=ImageDraw.Draw(st)
+    d.text((W_//2,y+38),'این عددها یعنی چی؟',font=f('Bold',34),fill=GOLD,anchor='mm',direction='rtl')
+    for k,s in enumerate(explain):
+        fs=28
+        while fs>20:
+            bb=d.textbbox((0,0),s,font=f('Regular',fs),direction='rtl')
+            if bb[2]-bb[0]<=880: break
+            fs-=1
+        d.text((975,y+95+k*58),s,font=f('Regular',fs),fill=CREAM,anchor='rm',direction='rtl')
+    y3=y+eh+40
+    if note: d.text((W_//2,y3),note,font=f('Regular',28),fill=CREAM+(170,),anchor='mm',direction='rtl')
+    if cta: panel(st,(200,1600,880,1720),255); ImageDraw.Draw(st).text((W_//2,1660),cta,font=f('Black',48),fill=GOLD_L,anchor='mm',direction='rtl')
+    ImageDraw.Draw(st).text((W_//2,1790),'@alitaj.de',font=f('Black',44),fill=GOLD,anchor='mm')
+    st.convert('RGB').save(out,quality=92); return out
+def fits(rows, cols=(1000,655,405,175)):
+    """Prueft table_story-Zeilen auf Ueberlappung; gibt Liste problematischer Labels zurueck."""
+    dd=ImageDraw.Draw(Image.new('RGB',(10,10))); bad=[]
+    def w(t,fn,sz,rtl=False):
+        b=dd.textbbox((0,0),t,font=f(fn,sz),direction='rtl' if rtl else None); return b[2]-b[0]
+    for l,t,u,e in rows:
+        L=cols[0]-w(l,'Bold',40 if len(l)<14 else 34,True); tw=w(t,'Black',42 if len(t)<12 else 36); uw=w(u,'Bold',38); ew=w(e,'Bold',38)
+        if not (L-(cols[1]+tw/2)>15 and (cols[1]-tw/2)-(cols[2]+uw/2)>15 and (cols[2]-uw/2)-(cols[3]+ew/2)>15 and cols[3]-ew/2>60): bad.append(l)
+    return bad

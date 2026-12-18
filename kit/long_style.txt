@@ -1,0 +1,304 @@
+
+# --- Langvideo-Stil (Ali, 24.11.2026) ---
+# 1) Musik SEHR leise (nur bei genauem Hinhoeren hoerbar), 2) kostenlose echte Musik passend zu Thema/Stimmung,
+# 3) Hintergrundfotos passend zum Inhalt JEDES Kapitels (Unsplash, Fotograf wird genannt) mit ruhiger, fluessiger Bewegung.
+# Laden: nach tgkit -> exec(requests.get('https://raw.githubusercontent.com/AliTaJde/alitaj-media/main/kit/long_style.txt', timeout=30).content.decode('utf-8'))
+# Dann: long_setup('/mnt/files/long/<heute>')  (einmal pro Zelle)
+MUSIC_BASE = 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/'
+MUSIC_LIB = [
+ ('Wholesome', 'warm gentle heartfelt acoustic, family, home, togetherness'),
+ ('Carefree', 'light cheerful playful ukulele, everyday life, easy tips'),
+ ('Easy Lemon', 'easygoing optimistic light piano, friendly explainer'),
+ ('Lobby Time', 'relaxed light jazz, calm conversation, office, advice'),
+ ('Local Forecast - Elevator', 'light jazzy playful, numbers, budgeting, humor'),
+ ('Inspired', 'hopeful inspiring piano, goals, dreams, new beginning'),
+ ('Dreamer', 'soft dreamy calm, future, imagining your own home'),
+ ('Bossa Antigua', 'relaxed bossa nova, laid-back, lifestyle, city'),
+ ('Somewhere Sunny', 'bright warm sunny, positive outcome, success'),
+ ('Meditation Impromptu 01', 'very calm reflective piano, careful thinking, serious decisions'),
+ ('Clean Soul', 'smooth calm soul, reassuring, trust, consultation'),
+ ('Fresh Air', 'positive fresh uplifting, motivation, start'),
+ ('Touching Moments Two - Higher', 'emotional touching piano, family story, turning point'),
+ ('Heartwarming', 'emotional heartwarming piano, happy ending, family'),
+ ('Thinking Music', 'thoughtful contemplative, analysis, comparing options, calculations'),
+ ('Early Riser', 'gentle morning optimistic, daily routine, step by step'),
+ ('Laid Back Guitars', 'relaxed acoustic guitar, casual talk, cozy'),
+ ('Backbay Lounge', 'smooth lounge jazz, money, finance, markets'),
+ ('Investigations', 'curious thoughtful light tension, checking risks, worst case'),
+]
+MUSIC_LUFS = -38          # Stimme ~ -16 LUFS -> Musik ~22 dB leiser
+MUSIC_DIR = '/mnt/files/long/music'
+LONG_DIR = None
+_MUSIC = {'t': None, 'off': 0.0}
+try:
+    from IPython.utils import io as _io_style
+except Exception:
+    _io_style = None
+
+def long_setup(folder):
+    """Einmal pro Zelle nach dem exec: Ordner fuer Musikwahl, Foto-Liste und Credits (ueberlebt Resets)."""
+    global LONG_DIR
+    LONG_DIR = folder; os.makedirs(folder, exist_ok=True)
+    try: os.makedirs(MUSIC_DIR, exist_ok=True)
+    except Exception: pass
+    mj = folder + '/music.json'
+    if os.path.exists(mj): _MUSIC['t'] = json.load(open(mj)).get('t')
+    return _MUSIC['t']
+
+def pick_music(text):
+    """EIN kostenloser Titel (Kevin MacLeod, incompetech.com, CC BY 4.0) passend zu Thema und Stimmung, fuer das ganze Video."""
+    mj = (LONG_DIR or '/home/user') + '/music.json'
+    if os.path.exists(mj):
+        _MUSIC['t'] = json.load(open(mj))['t']; return _MUSIC['t']
+    t = None
+    try:
+        q = ('Choose the ONE best background music track for a warm, friendly Persian YouTube explainer video with this script. '
+             'It must fit the topic and the mood and never distract from the voice. Answer ONLY with the exact track name.\nSCRIPT:\n' + text[:2500] +
+             '\nTRACKS:\n' + '\n'.join(f'{n}: {m}' for n, m in MUSIC_LIB))
+        a, e = invoke_llm(q); a = (a or '').strip().strip('"').strip()
+        t = next((n for n, _ in MUSIC_LIB if n.lower() == a.lower()), None) or next((n for n, _ in MUSIC_LIB if n.lower() in a.lower()), None)
+    except Exception as ex: print('music llm', ex)
+    t = t or 'Wholesome'; _MUSIC['t'] = t
+    try: json.dump({'t': t}, open(mj, 'w'))
+    except Exception: pass
+    return t
+
+def _music_file(t):
+    from urllib.parse import quote as _q
+    for p in (f'{MUSIC_DIR}/{t}.mp3', f'/home/user/{t}.mp3'):
+        if os.path.exists(p) and os.path.getsize(p) > 100000: return p
+    b = requests.get(MUSIC_BASE + _q(t) + '.mp3', timeout=60).content
+    try:
+        p = f'{MUSIC_DIR}/{t}.mp3'; open(p, 'wb').write(b); return p
+    except Exception:
+        p = f'/home/user/{t}.mp3'; open(p, 'wb').write(b); return p
+
+def music_credit(fa=True):
+    t = _MUSIC.get('t')
+    if not t: return ''
+    return '\n🎵 ' + ('موسیقی' if fa else 'Musik') + f': "{t}" – Kevin MacLeod (incompetech.com) · CC BY 4.0'
+
+_music_bed_synth = music_bed
+def music_bed(out, seconds, vol=1.0, seed=None):
+    """Bibliothekstitel geloopt ab Kapitel-Offset, auf MUSIC_LUFS normalisiert, weich ein-/ausgeblendet."""
+    t = _MUSIC.get('t')
+    if t:
+        src = _music_file(t); ss = _MUSIC.get('off', 0.0)
+    else:
+        _music_bed_synth(out + '.syn.wav', seconds, 1.0, seed); src = out + '.syn.wav'; ss = 0
+    r = subprocess.run([_ffmpeg(), '-y', '-stream_loop', '-1', '-ss', f'{ss:.2f}', '-i', src, '-t', f'{seconds:.2f}',
+                        '-af', f'loudnorm=I={MUSIC_LUFS}:TP=-9:LRA=7,afade=t=in:d=1.5,afade=t=out:st={max(0, seconds - 2):.2f}:d=2',
+                        '-ar', '44100', '-ac', '2', out], capture_output=True, text=True)
+    if r.returncode: raise RuntimeError('music ' + r.stderr[-300:])
+    return out
+
+def _used():
+    p = (LONG_DIR or '/home/user') + '/photos.json'
+    try: U = json.load(open(p)) if os.path.exists(p) else {'ids': [], 'credits': []}
+    except Exception: U = {'ids': [], 'credits': []}
+    return p, U
+
+UNSPLASH_RL = '/mnt/files/long/unsplash_rl.json'   # gemeinsames Stundenkontingent (Demo-App: 50 Anfragen/Stunde)
+UNSPLASH_MAX_PER_HOUR = 38
+def _rl_load():
+    try: R = json.load(open(UNSPLASH_RL))
+    except Exception: R = {'ts': [], 'block': 0}
+    now = time.time(); R['ts'] = [t for t in R.get('ts', []) if now - t < 3600]; return R
+def _rl_save(R):
+    try: json.dump(R, open(UNSPLASH_RL, 'w'))
+    except Exception: pass
+def _rl_take(k):
+    """k Anfragen reservieren, wenn das Stundenkontingent es erlaubt."""
+    R = _rl_load()
+    if time.time() < R.get('block', 0) or len(R['ts']) + k > UNSPLASH_MAX_PER_HOUR: return False
+    R['ts'] += [time.time()] * k; _rl_save(R); return True
+def _rl_block(minutes=30):
+    R = _rl_load(); R['block'] = time.time() + minutes * 60; _rl_save(R)
+
+def topic_images(title, sentences, n=4, fmt='16x9'):
+    """n Fotos passend zum Inhalt GENAU dieses Kapitels: Unsplash (2 Suchen, je 2 Fotos, Fotograf wird genannt),
+    innerhalb des Stundenkontingents; sonst/ergaenzend passende Fotos aus dem alitaj-Bildpool. Keine Wiederholung im Video."""
+    pj, U = _used(); orient = 'portrait' if fmt == '9x16' else 'landscape'
+    out = []; per_q = 2; nq = max(1, (n + per_q - 1) // per_q)
+    if _rl_take(nq + n):
+        try:
+            a, e = invoke_llm('Write ' + str(nq) + ' short concrete English photo search queries (2-4 words each) that visually show what this part of a Persian video about life, housing and money in Germany is talking about, in the order it is talked about. '
+                              'Prefer real calm scenes and objects (house, keys, documents, calculator, family at home, German street, bank meeting, moving boxes). No text, no logos, no flags. Answer ONLY with a JSON array of strings.\nTITLE: ' + title + '\nTEXT:\n' + '\n'.join(sentences)[:1800])
+            qs = json.loads(_re2.search(r'\[.*\]', a, _re2.S).group(0))[:nq]
+        except Exception as ex:
+            print('img llm', ex); qs = ['house keys new home', 'calculator documents desk'][:nq]
+        import concurrent.futures as _cf
+        t0 = time.time(); IMG_BUDGET = 50; blocked = []
+        def _search(q):
+            try:
+                r, e = run_composio_tool('UNSPLASH_SEARCH_PHOTOS', {'query': q, 'orientation': orient, 'per_page': 10, 'content_filter': 'high'})
+                if e and ('Rate Limit' in str(e) or '403' in str(e)): blocked.append(1)
+                return ((r or {}).get('data') or {}).get('items') or []
+            except Exception as ex:
+                print('unsplash', ex); return []
+        with _cf.ThreadPoolExecutor(3) as ex:
+            res = list(ex.map(_search, qs))
+        if blocked: _rl_block(30)
+        picks = []
+        for items in res:
+            c = 0
+            for it in items:
+                if len(picks) >= n or c >= per_q: break
+                if it.get('id') in U['ids'] or it.get('sponsorship') or it.get('id') in [x['id'] for x in picks]: continue
+                if (it.get('urls') or {}).get('raw'): picks.append(it); c += 1
+        def _dl(it):
+            raw = it['urls']['raw']; p = f'/home/user/u_{it["id"]}.jpg'
+            if os.path.exists(p) and os.path.getsize(p) > 50000: return p
+            try:
+                b = requests.get(raw + ('&' if '?' in raw else '?') + ('w=2200&q=75&fm=jpg' if orient == 'landscape' else 'h=2200&q=75&fm=jpg'), timeout=25).content
+                if len(b) < 20000: return None
+                open(p, 'wb').write(b)
+                if not blocked:
+                    try: run_composio_tool('UNSPLASH_TRACK_PHOTO_DOWNLOAD', {'photo_id': it['id']})
+                    except Exception: pass
+                return p
+            except Exception: return None
+        with _cf.ThreadPoolExecutor(4) as ex:
+            futs = [(it, ex.submit(_dl, it)) for it in picks]
+            for it, fu in futs:
+                try: p = fu.result(timeout=max(5, IMG_BUDGET - (time.time() - t0)))
+                except Exception: p = None
+                if not p: continue
+                U['ids'].append(it['id']); nm = (it.get('user') or {}).get('name')
+                if nm and nm not in U['credits']: U['credits'].append(nm)
+                out.append(p)
+    if len(out) < min(3, n):
+        try:
+            extra = [p for p in pool_pick(title + '\n' + '\n'.join(sentences), n=n) if p not in out and os.path.basename(p) not in U.get('pool', [])]
+            for p in extra[:n - len(out)]:
+                out.append(p); U.setdefault('pool', []).append(os.path.basename(p))
+        except Exception as ex: print('pool', ex)
+    try: json.dump(U, open(pj, 'w'), ensure_ascii=False)
+    except Exception: pass
+    return out
+
+def _credit_line(fa=True):
+    pj, U = _used(); s = ''
+    if U['credits']: s += '\n📷 ' + ('عکس‌ها' if fa else 'Fotos') + ': ' + ', '.join(U['credits'][:12]) + ' (Unsplash)'
+    elif LAST_CREDITS: s += '\n📷 ' + ('عکس‌ها: ' if fa else 'Fotos: ') + ', '.join(LAST_CREDITS)
+    return s + music_credit(fa)
+
+_nv_before_style = narrated_video
+def narrated_video(sentences, out, lang='fa', kicker='', fmt='9x16', brand='alitaj', voice=None, rate='+0%', bed=None, outro=True, endcard=True, images='auto'):
+    if _MUSIC.get('t') is None:
+        try: pick_music(kicker + '\n' + '\n'.join(sentences))
+        except Exception as ex: print('music pick', ex)
+    if images == 'auto':
+        try: images = topic_images(kicker, sentences, n=min(5, max(3, len(sentences) // 3)), fmt=fmt) or None
+        except Exception as ex: print('topic img', ex); images = None
+    args = (sentences, out, lang, kicker, fmt, brand, voice, rate, 1.0 if bed is None else bed, outro, endcard, images)
+    if _io_style:
+        with _io_style.capture_output():
+            return _nv_before_style(*args)
+    return _nv_before_style(*args)
+
+def long_part(i, title, sentences, base='/home/user/long', lang='fa', brand='alitaj', last=False):
+    """Kapitel i: gleiche Musik laeuft weiter (Offset), Fotos passend zum Kapitelinhalt."""
+    _MUSIC['off'] = (i * 70.0) % 150.0
+    imgs = topic_images(title, sentences, n=4, fmt='16x9') or None
+    return narrated_video(sentences, f'{base}_{i:02d}.mp4', lang, kicker=title, fmt='16x9', brand=brand, outro=last, endcard=last, images=imgs)
+
+# --- Stimme fuer Langvideos (Ali, 24.11.2026): ein Modell, eine feste Stimme fuer alle Kapitel; ohne Gemini kein Video ---
+GEM_FIXED_VOICE = 'Charon'
+def gem_single(m):
+    GEM_MODELS[:] = [m]; _GEM_DEAD.clear()
+def _gem_pick(key): return GEM_FIXED_VOICE
+def _silent_timing(sents, lang, out): raise RuntimeError('NO_GEMINI: Gemini TTS nicht verfuegbar')
+LONG_STYLE_VERSION = 'Langvideo-Stil (Ali, 24.11.2026)'
+
+# --- Schnelles, stufenweises Rendern (Ali, 24.11.2026) ---
+# Der Workbench hat nur 1 CPU und 180 s pro Zelle. Darum:
+#  * Hintergrund-Segmente: Foto wird nur EINMAL dekodiert (framerate 1 -> fps 30 -> Kamerafahrt per crop t*30) statt 30x pro Sekunde
+#  * long_part(i, ...) arbeitet in Stufen, EIN Aufruf pro Zelle, so lange wiederholen bis ein Pfad zurueckkommt:
+#      1. Aufruf -> ('PREP', s)  Stimme (Cache), Fotos, Textebenen, Hintergrundfahrt
+#      2. Aufruf -> ('RAW', None) Text + Ton + Bild zusammensetzen
+#      3. Aufruf -> (pfad, sekunden) kompakt kodiert (einheitliches Format) nach LONG_DIR/chNN.mp4 (<16 MB, ueberlebt Resets)
+_OLD_SEG = """        xe = 'n' if i % 2 == 0 else f'(iw-{Wd})-n'
+        sp = f'{kd}/seg{i:02d}.mp4'
+        r = subprocess.run([ff, '-y', '-loop', '1', '-framerate', '30', '-t', f'{L:.3f}', '-i', bp, '-vf', f"crop={Wd}:{Ht}:'{xe}':0,setsar=1,format=yuv420p","""
+_NEW_SEG = """        xe = 't*30' if i % 2 == 0 else f'(iw-{Wd})-t*30'
+        sp = f'{kd}/seg{i:02d}.mp4'
+        r = subprocess.run([ff, '-y', '-loop', '1', '-framerate', '1', '-t', f'{L:.3f}', '-i', bp, '-vf', f"fps=30,crop={Wd}:{Ht}:'{xe}':0,setsar=1,format=yuv420p,trim=duration={L:.3f}","""
+_OLD_RUN = """    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(f'final rc={r.returncode} ' + r.stderr[-300:])"""
+_NEW_RUN = """    if globals().get('_NV_STAGE') == 'prep':
+        json.dump({'cmd': cmd, 'kd': kd, 'total': total}, open(out + '.final.json', 'w')); return 'PREP', round(total, 1)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(f'final rc={r.returncode} ' + r.stderr[-300:])"""
+_NV_STAGE = None
+def _style_patch_nv():
+    try:
+        src = requests.get('https://raw.githubusercontent.com/AliTaJde/alitaj-media/main/kit/tgkit.txt', timeout=30).content.decode('utf-8')
+        a = src.find('def _nv_img('); b = src.find('\ndef narrated_video', a); S = src[a:b]
+        if a < 0 or _OLD_SEG not in S or _OLD_RUN not in S: print('nv patch: Marker fehlen, ungepatcht'); return False
+        S = S.replace(_OLD_SEG, _NEW_SEG).replace(_OLD_RUN, _NEW_RUN).replace("'-threads', '1', '-crf', '18'", "'-threads', '1', '-crf', '21'")
+        exec(S, globals()); return True
+    except Exception as ex:
+        print('nv patch', ex); return False
+NV_PATCHED = _style_patch_nv()
+
+_tts_before_style = tts
+def tts(text, lang='fa', out='/home/user/nar.mp3', voice=None, rate='+0%', sents=None):
+    """Stimm-Cache in LONG_DIR: ein Kapitel kostet nur EINE Gemini-Anfrage, auch nach Resets."""
+    if not LONG_DIR: return _tts_before_style(text, lang, out, voice, rate, sents)
+    key = os.path.basename(out); c = f'{LONG_DIR}/tts_{key}'
+    if os.path.exists(c) and os.path.exists(c + '.json'):
+        shutil.copy(c, out); return [tuple(x) for x in json.load(open(c + '.json'))]
+    W = _tts_before_style(text, lang, out, voice, rate, sents)
+    try:
+        shutil.copy(out, c)
+        json.dump([[v if isinstance(v, str) else float(v) for v in x] for x in W], open(c + '.json', 'w'), ensure_ascii=False)
+    except Exception as ex: print('tts cache', ex)
+    return W
+
+def _dur_s(p):
+    r = subprocess.run([_ffmpeg(), '-i', p], capture_output=True, text=True)
+    h, m_, s = _re2.search(r'Duration: (\d+):(\d+):([\d.]+)', r.stderr).groups(); return round(int(h) * 3600 + int(m_) * 60 + float(s), 2)
+
+def long_part(i, title, sentences, base='/home/user/long', lang='fa', brand='alitaj', last=False):
+    """Stufenweise (siehe oben). Rueckgabe ('PREP', s) | ('RAW', None) | (pfad_in_LONG_DIR, sekunden)."""
+    assert LONG_DIR, 'erst long_setup(ordner) aufrufen'
+    out = f'{base}_{i:02d}.mp4'; fin = f'{LONG_DIR}/ch{i:02d}.mp4'; sp = f'{LONG_DIR}/ch{i:02d}.state.json'
+    st = json.load(open(sp)) if os.path.exists(sp) else {}
+    if st.get('s') == 'done' and os.path.exists(fin) and os.path.getsize(fin) > 300000: return fin, st['sec']
+    if st.get('s') == 'raw' and os.path.exists(out) and os.path.getsize(out) > 300000:
+        tmp = out + '.c.mp4'
+        r = subprocess.run([_ffmpeg(), '-y', '-i', out, '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-profile:v', 'high',
+                            '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', tmp], capture_output=True, text=True)
+        if r.returncode: raise RuntimeError('compress ' + r.stderr[-300:])
+        shutil.copy(tmp, fin); sec = _dur_s(fin); json.dump({'s': 'done', 'sec': sec}, open(sp, 'w'))
+        for p in (out, tmp):
+            try: os.remove(p)
+            except Exception: pass
+        return fin, sec
+    if st.get('s') == 'prep' and os.path.exists(out + '.final.json'):
+        J = json.load(open(out + '.final.json'))
+        ins = [J['cmd'][k + 1] for k, x in enumerate(J['cmd'][:-1]) if x == '-i']
+        if all(os.path.exists(x) for x in ins):
+            r = subprocess.run(J['cmd'], capture_output=True, text=True)
+            if r.returncode: raise RuntimeError(f'final rc={r.returncode} ' + r.stderr[-300:])
+            shutil.rmtree(J['kd'], ignore_errors=True); json.dump({'s': 'raw'}, open(sp, 'w')); return 'RAW', None
+    # Stufe 1 (auch Neustart nach Reset; Stimme kommt dann aus dem Cache)
+    _MUSIC['off'] = (i * 70.0) % 150.0
+    if _MUSIC.get('t') is None: pick_music(title + '\n' + '\n'.join(sentences))
+    imgs = topic_images(title, sentences, n=4, fmt='16x9') or None
+    globals()['_NV_STAGE'] = 'prep'
+    try: r = narrated_video(sentences, out, lang, kicker=title, fmt='16x9', brand=brand, outro=last, endcard=last, images=imgs)
+    finally: globals()['_NV_STAGE'] = None
+    if r and r[0] == 'PREP':
+        json.dump({'s': 'prep'}, open(sp, 'w')); return 'PREP', r[1]
+    json.dump({'s': 'raw'}, open(sp, 'w')); return 'RAW', None   # Ersatzweg ohne Fotos: direkt komprimieren
+LONG_STYLE_VERSION = 'Langvideo-Stil (Ali, 24.11.2026) v2 stufenweise'
+
+def long_voice(i, title, sentences, base='/home/user/long', lang='fa', brand='alitaj', last=False):
+    """Nur die Gemini-Stimme fuer Kapitel i erzeugen und in LONG_DIR cachen (eigene Zelle, ~30 s). Rueckgabe: Sekunden."""
+    assert LONG_DIR, 'erst long_setup(ordner) aufrufen'
+    sents = list(sentences) + ([OUTRO[(lang, brand)]] if last else [])
+    W = tts(' '.join(sents), lang, f'{base}_{i:02d}.mp4.mp3', None, '+0%', sents=sents)
+    return round(W[-1][0] + W[-1][1], 1)
+LONG_STYLE_VERSION = 'Langvideo-Stil (Ali, 24.11.2026) v2 stufenweise'

@@ -1,0 +1,393 @@
+# iglux.txt - AliTaJ "Gold Room" luxury Instagram kit (Ali Tajfirooz, 27.11.2026)
+# Load AFTER tgkit:  exec(tgkit); exec(iglux)
+# Provides: render_reel, cover_image, story_card, news_story, fetch_images, ig_publish, ig_comment, sentence_spans
+import os, subprocess, math, re as _re, requests, shutil, time
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
+W_, H_, FPS = 1080, 1920, 25
+GOLD=(200,169,110); GOLD_L=(233,211,161); CREAM=(244,235,221); BLACK=(11,11,12)
+UP=(92,196,140); DOWN=(222,98,98)
+IG_USER='17841430205530679'
+_f0 = f
+def f(w, s): return _f0({'Medium':'Regular'}.get(w, w), s)
+
+def _cover(im, w, h):
+    r=max(w/im.width, h/im.height); im=im.resize((int(im.width*r)+1,int(im.height*r)+1), Image.LANCZOS)
+    x=(im.width-w)//2; y=(im.height-h)//2; return im.crop((x,y,x+w,y+h))
+def _grade(im):
+    im=ImageEnhance.Contrast(im).enhance(1.08); im=ImageEnhance.Color(im).enhance(0.92)
+    a=np.asarray(im).astype(np.float32); a[...,0]*=1.04; a[...,2]*=0.90
+    return Image.fromarray(np.clip(a,0,255).astype(np.uint8))
+_SHADE=None
+def _shade():
+    global _SHADE
+    if _SHADE is None:
+        y=np.linspace(0,1,H_)[:,None]
+        al=np.clip(0.55-1.2*y,0,1)*255*0.9 + np.clip((y-0.42)/0.58,0,1)**1.2*255*0.93 + 40
+        al=np.repeat(np.clip(al,0,255),W_,1).astype(np.uint8)
+        _SHADE=Image.merge('RGBA',[Image.new('L',(W_,H_),8),Image.new('L',(W_,H_),6),Image.new('L',(W_,H_),4),Image.fromarray(al)])
+    return _SHADE
+_VIG=None
+def vignette():
+    global _VIG
+    if _VIG is None:
+        y,x=np.mgrid[0:H_,0:W_]; r=np.sqrt(((x-W_/2)/520)**2+((y-820)/430)**2)
+        _VIG=Image.merge('RGBA',[Image.new('L',(W_,H_),0)]*3+[Image.fromarray((np.clip(1-r,0,1)**1.3*150).astype(np.uint8))])
+    return _VIG
+def bg_frames(path, n, zoom=(1.0,1.10), pan=0.0):
+    base=_grade(_cover(Image.open(path).convert('RGB'), int(W_*1.16), int(H_*1.16)))
+    for k in range(n):
+        t=k/max(1,n-1); e=t*t*(3-2*t); z=zoom[0]+(zoom[1]-zoom[0])*e
+        w=int(base.width/z*0.862); h=int(w*H_/W_)
+        x=int((base.width-w)/2 + pan*e*40); y=int((base.height-h)/2)
+        fr=base.crop((x,y,x+w,y+h)).resize((W_,H_), Image.BILINEAR).convert('RGBA')
+        yield Image.alpha_composite(fr,_shade())
+def frame_chrome(d, date_fa, title='اتاق طلای تاج'):
+    d.rectangle((34,34,W_-34,H_-34), outline=GOLD+(150,), width=2)
+    d.rectangle((44,44,W_-44,H_-44), outline=GOLD+(60,), width=1)
+    d.text((W_-90,120), title, font=f('Bold',44), fill=GOLD_L, anchor='rm', direction='rtl')
+    d.text((W_-90,178), date_fa, font=f('Regular',30), fill=CREAM+(210,), anchor='rm', direction='rtl')
+    d.text((90,120), 'AliTaJ', font=f('Black',52), fill=GOLD, anchor='lm')
+    d.text((90,172), 'GOLD ROOM', font=f('Regular',22), fill=CREAM+(180,), anchor='lm')
+    d.line((90,215,W_-90,215), fill=GOLD+(120,), width=1)
+def tri(d, x, y, s, up=True, col=None):
+    col=col or (UP if up else DOWN)
+    pts=[(x,y-s),(x-s,y+s*0.7),(x+s,y+s*0.7)] if up else [(x,y+s),(x-s,y-s*0.7),(x+s,y-s*0.7)]
+    d.polygon(pts, fill=col)
+def glow_text(img, xy, text, font, fill, anchor='mm', direction=None, glow=GOLD, r=18):
+    lay=Image.new('RGBA', img.size, (0,0,0,0)); dd=ImageDraw.Draw(lay)
+    dd.text(xy, text, font=font, fill=glow+(170,), anchor=anchor, direction=direction)
+    lay=lay.filter(ImageFilter.GaussianBlur(r)); img.alpha_composite(lay)
+    ImageDraw.Draw(img).text(xy, text, font=font, fill=fill, anchor=anchor, direction=direction)
+def panel(img, box, alpha=150):
+    lay=Image.new('RGBA', img.size, (0,0,0,0)); dd=ImageDraw.Draw(lay)
+    dd.rounded_rectangle(box, 28, fill=(10,9,8,alpha), outline=GOLD+(170,), width=2); img.alpha_composite(lay)
+def subtitle(img, words, cur, y=1560, maxw=900):
+    d=ImageDraw.Draw(img); fo=f('Bold',50); lines=[[]]
+    for i,w in enumerate(words):
+        test=' '.join(x for x,_ in lines[-1]+[(w,i)])
+        if lines[-1] and d.textlength(test, font=fo, direction='rtl')>maxw: lines.append([])
+        lines[-1].append((w,i))
+    if len(lines)>2:
+        ci=next((li for li,ln in enumerate(lines) if any(i==cur for _,i in ln)),0)
+        s0=max(0,min(ci,len(lines)-2)); lines=lines[s0:s0+2]
+    for li,ln in enumerate(lines):
+        yy=y+li*82; x=W_//2 + d.textlength(' '.join(w for w,_ in ln), font=fo, direction='rtl')/2
+        for w,i in ln:
+            tw=d.textlength(w, font=fo, direction='rtl'); col=GOLD_L if i==cur else (CREAM if i<cur else CREAM+(120,))
+            if i==cur:
+                lay=Image.new('RGBA', img.size,(0,0,0,0)); ImageDraw.Draw(lay).rounded_rectangle((x-tw-12,yy-38,x+12,yy+40),14,fill=GOLD+(60,)); img.alpha_composite(lay); d=ImageDraw.Draw(img)
+            d.text((x,yy), w, font=fo, fill=col, anchor='rm', direction='rtl'); x-=tw+d.textlength(' ',font=fo)
+def pct_line(img, y, pct, label=None, size=72):
+    d=ImageDraw.Draw(img); txt=(f"+{pct}%" if pct>=0 else f"{pct}%"); fo=f('Black',size)
+    tw=d.textlength(txt,font=fo); lw=d.textlength(label,font=f('Bold',50),direction='rtl') if label else 0
+    total=tw+60+(lw+30 if label else 0); x0=W_/2-total/2
+    tri(d,x0+22,y,26,pct>=0); d.text((x0+60,y),txt,font=fo,fill=UP if pct>=0 else DOWN,anchor='lm')
+    if label: d.text((x0+60+tw+30+lw,y),label,font=f('Bold',50),fill=CREAM,anchor='rm',direction='rtl')
+def ladder(img, hi, cur, lo, focus, t):
+    top,bot=520,1180; X0,X1=170,910
+    def yv(v): return bot-(v-lo*0.997)/(hi*1.003-lo*0.997)*(bot-top)
+    panel(img,(120,440,960,1260),140); d=ImageDraw.Draw(img)
+    for v,lab,col,fk in [(hi,'مقاومت',DOWN,'hi'),(lo,'حمایت',UP,'lo')]:
+        yy=yv(v); a=255 if focus==fk else 150; w=4 if focus==fk else 2
+        xe=X0+(X1-X0)*min(1,t*1.6) if focus==fk else X1
+        d.line((X0,yy,xe,yy), fill=col+(a,), width=w)
+        d.text((X1,yy-38), lab, font=f('Bold',36), fill=col+(a,), anchor='rm', direction='rtl')
+        d.text((X0,yy-38), f"{v:,.0f}$", font=f('Black',48), fill=CREAM+(a,), anchor='lm')
+    yy=yv(cur); d.ellipse((X0+330-14,yy-14,X0+330+14,yy+14), fill=GOLD_L)
+    d.text((X0+370,yy), f"الان  {cur:,.0f}$", font=f('Bold',38), fill=GOLD_L, anchor='lm', direction='rtl')
+def encode(frames_iter, out):
+    p=subprocess.Popen([_ffmpeg(),'-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W_}x{H_}','-r',str(FPS),'-i','-','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',out],stdin=subprocess.PIPE)
+    for fr in frames_iter: p.stdin.write(fr.convert('RGB').tobytes())
+    p.stdin.close(); p.wait(); return out
+
+def draw_hero(img, sc, t):
+    """sc=dict(type=...). headline(title,sub,pct) | price(label,v0,v1,pct,fmt,plabel) | ladder(hi,cur,lo,focus)
+       | table(title,sub,rows=[(label,value)]) | question(l1,l2) | quote(title,lines) | disclaimer | outro"""
+    k=sc['type']; d=ImageDraw.Draw(img)
+    if k in ('headline','price','question','outro'): img.alpha_composite(vignette()); d=ImageDraw.Draw(img)
+    if k=='headline':
+        glow_text(img,(W_//2,760),sc['title'],f('Black',sc.get('size',150 if len(sc['title'])<11 else 110)),GOLD_L,direction='rtl')
+        if sc.get('pct') is not None: pct_line(img,950,sc['pct'])
+        if sc.get('sub'): ImageDraw.Draw(img).text((W_//2,1070),sc['sub'],font=f('Bold',54),fill=CREAM,anchor='mm',direction='rtl')
+    elif k=='price':
+        e=min(1,t*1.4); e=1-(1-e)**3; v=sc['v0']+(sc['v1']-sc['v0'])*e; fmt=sc.get('fmt','${:,.0f}')
+        d.text((W_//2,600),sc['label'],font=f('Bold',56),fill=CREAM,anchor='mm',direction='rtl')
+        glow_text(img,(W_//2,800),fmt.format(v),f('Black',sc.get('size',190)),sc.get('color',GOLD_L))
+        if sc.get('pct') is not None: pct_line(img,1000,sc['pct'],sc.get('plabel','امروز'))
+    elif k=='ladder': ladder(img,sc['hi'],sc['cur'],sc['lo'],sc.get('focus','hi'),t)
+    elif k=='table':
+        panel(img,(100,470,980,1260),175); d=ImageDraw.Draw(img)
+        d.text((W_//2,555),sc['title'],font=f('Black',70),fill=GOLD_L,anchor='mm',direction='rtl')
+        if sc.get('sub'): d.text((W_//2,625),sc['sub'],font=f('Regular',32),fill=CREAM+(190,),anchor='mm',direction='rtl')
+        for j,(l,v) in enumerate(sc['rows'][:4]):
+            aj=max(0,min(1,(t*3-j*0.35))); yy=760+j*130
+            if aj<=0: continue
+            d.line((170,yy+62,910,yy+62),fill=GOLD+(int(90*aj),),width=1)
+            d.text((910,yy),l,font=f('Bold',44),fill=CREAM+(int(255*aj),),anchor='rm',direction='rtl')
+            d.text((170,yy),str(v),font=f('Black',50),fill=GOLD_L+(int(255*aj),),anchor='lm',direction='rtl')
+    elif k=='question':
+        img.alpha_composite(vignette())
+        glow_text(img,(W_//2,700),sc['l1'],f('Black',sc.get('size',112)),GOLD_L,direction='rtl')
+        if sc.get('l2'): ImageDraw.Draw(img).text((W_//2,880),sc['l2'],font=f('Bold',68),fill=CREAM,anchor='mm',direction='rtl')
+    elif k=='quote':
+        panel(img,(120,520,960,1180),160); d=ImageDraw.Draw(img)
+        d.text((W_//2,610),sc['title'],font=f('Black',64),fill=GOLD_L,anchor='mm',direction='rtl')
+        for j,ln in enumerate(sc.get('lines',[])[:5]):
+            d.text((W_//2,730+j*95),ln,font=f('Bold',48),fill=CREAM,anchor='mm',direction='rtl')
+    elif k=='disclaimer':
+        panel(img,(140,640,940,1040),150); d=ImageDraw.Draw(img)
+        d.text((W_//2,760),'تحلیلِ شخصی',font=f('Black',84),fill=GOLD_L,anchor='mm',direction='rtl')
+        d.text((W_//2,900),'پیشنهادِ خرید یا فروش نیست',font=f('Bold',52),fill=CREAM,anchor='mm',direction='rtl')
+    elif k=='outro':
+        glow_text(img,(W_//2,600),'فالو کن',f('Black',140),GOLD_L,direction='rtl'); d=ImageDraw.Draw(img)
+        d.text((W_//2,760),'@alitaj.de',font=f('Black',80),fill=CREAM,anchor='mm')
+        panel(img,(130,880,950,1200),170); d=ImageDraw.Draw(img)
+        d.text((W_//2,965),'تحلیلِ صبح و شبِ طلا',font=f('Bold',54),fill=CREAM,anchor='mm',direction='rtl')
+        d.text((W_//2,1040),'رایگان در ایمیلِ شما',font=f('Bold',54),fill=GOLD_L,anchor='mm',direction='rtl')
+        d.text((W_//2,1130),'alitaj.de/fa/markt-update',font=f('Regular',40),fill=CREAM+(220,),anchor='mm')
+
+UNSPLASH_Q = ['gold bars dark','gold bullion luxury','gold coins close up','gold jewelry black background','luxury watch gold dark',
+              'stock market night city','abstract gold black','oil refinery night','federal reserve building','gold nugget macro',
+              'bank vault luxury','trading screen dark','persian gold coin','dollar bills dark','luxury interior gold']
+def fetch_images(queries, outdir='/home/user/ig/img', per=10, used=None):
+    """One portrait Unsplash photo per query (dark/luxury). Avoid ids in `used`. Tracks downloads (Unsplash rule)."""
+    os.makedirs(outdir,exist_ok=True); used=used if used is not None else set(); paths=[]
+    for qq in queries:
+        r,e=run_composio_tool('UNSPLASH_SEARCH_PHOTOS',{'query':qq,'orientation':'portrait','per_page':per})
+        its=((r or {}).get('data') or {}).get('items') or []
+        cand=[p for p in its if p['id'] not in used] or its
+        if not cand: paths.append(paths[-1] if paths else None); continue
+        pick=cand[int(time.time())%min(3,len(cand))]
+        used.add(pick['id']); p=f"{outdir}/{pick['id']}.jpg"
+        if not os.path.exists(p):
+            u=pick['urls']['regular']; u=u.replace('w=1080','w=1400') if 'w=1080' in u else u+'&w=1400'
+            open(p,'wb').write(requests.get(u,timeout=40).content)
+            run_composio_tool('UNSPLASH_TRACK_PHOTO_DOWNLOAD',{'photo_id':pick['id']})
+        paths.append(p)
+    return paths
+def sentence_spans(W, sents):
+    spans=[]; idx=[]; k=0
+    for s in sents:
+        n=len(s.split()); ws=W[k:k+n]; spans.append((float(ws[0][0]), float(ws[-1][0]+ws[-1][1]))); idx.append(list(range(k,k+n))); k+=n
+    return spans, idx
+def render_reel(sents, scenes, images, nar_mp3, W, out, date_fa, title='اتاق طلای تاج', segdir='/home/user/ig/seg', budget=140):
+    """scenes[i] belongs to sents[i]. Resumable: returns None when the time budget is used up -> call again in a new cell.
+    W = word timings from tts(..., sents=...). Returns `out` when finished (video + narration + music)."""
+    T0=time.time(); os.makedirs(segdir,exist_ok=True)
+    W=[(float(a),float(b),c) for a,b,c in W]; words=[c for _,_,c in W]; spans,idx=sentence_spans(W,sents)
+    r=subprocess.run([_ffmpeg(),'-i',nar_mp3],capture_output=True,text=True)
+    hh,mm,ss=_re.search(r'Duration: (\d+):(\d+):([\d.]+)',r.stderr).groups(); dur=int(hh)*3600+int(mm)*60+float(ss)
+    starts=[0.0]+[(spans[i-1][1]+spans[i][0])/2 for i in range(1,len(sents))]; ends=starts[1:]+[dur]
+    for si,sc in enumerate(scenes):
+        o=f'{segdir}/s{si:02d}.mp4'
+        if os.path.exists(o) and os.path.getsize(o)>10000: continue
+        if time.time()-T0>budget: return None
+        a,b=starts[si],ends[si]; n=int(round((b-a)*FPS)); cache={}; subc={}
+        anim={'price':1.0,'ladder':0.7,'table':1.3}.get(sc['type'],0)
+        def ovl(t, sc=sc, anim=anim, cache=cache):
+            if t>=anim and 'f' in cache: return cache['f']
+            ov=Image.new('RGBA',(W_,H_),(0,0,0,0)); frame_chrome(ImageDraw.Draw(ov),date_fa,title); draw_hero(ov,sc,t if t<anim else 9)
+            if sc['type']!='outro': ImageDraw.Draw(ov).text((W_//2,H_-90),'alitaj.de',font=f('Regular',30),fill=GOLD+(200,),anchor='mm')
+            if t>=anim: cache['f']=ov
+            return ov
+        def frames(si=si, a=a, n=n, subc=subc, ovl=ovl):
+            for k,bg in enumerate(bg_frames(images[si % len(images)], n, zoom=(1.0,1.09) if si%2==0 else (1.09,1.0))):
+                tabs=a+k/FPS; cur=idx[si][0]-1
+                for i in idx[si]:
+                    if W[i][0]<=tabs: cur=i
+                if cur not in subc:
+                    sl=Image.new('RGBA',(W_,H_),(0,0,0,0)); subtitle(sl,[words[i] for i in idx[si]],cur); subc.clear(); subc[cur]=sl
+                fr=Image.alpha_composite(bg,ovl(k/FPS)); fr.alpha_composite(subc[cur])
+                if k<6: fr=Image.blend(fr,Image.new('RGBA',(W_,H_),(0,0,0,255)),(6-k)/10)
+                yield fr
+        encode(frames(),o)
+    open(f'{segdir}/list.txt','w').write(''.join(f"file 's{i:02d}.mp4'\n" for i in range(len(scenes))))
+    v=f'{segdir}/v.mp4'; subprocess.run([_ffmpeg(),'-y','-f','concat','-safe','0','-i',f'{segdir}/list.txt','-c','copy',v],capture_output=True)
+    mb=music_bed(f'{segdir}/music.wav', int(dur)+2)
+    subprocess.run([_ffmpeg(),'-y','-i',v,'-i',nar_mp3,'-i',mb,'-filter_complex',
+      f'[1:a]loudnorm=I=-15:TP=-1.5[n];[2:a]volume=0.13,afade=t=out:st={max(0,dur-2):.2f}:d=2[m];[n][m]amix=inputs=2:duration=first:dropout_transition=0,aresample=48000[a]',
+      '-map','0:v','-map','[a]','-c:v','copy','-c:a','aac','-b:a','192k','-shortest','-movflags','+faststart',out],capture_output=True)
+    return out if os.path.exists(out) and os.path.getsize(out)>100000 else None
+def cover_image(image, date_fa, title, pct=None, sub=None, badge=None, out='/home/user/ig/cover.jpg', chrome_title='اتاق طلای تاج'):
+    cv=next(bg_frames(image,1)); ov=Image.new('RGBA',(W_,H_),(0,0,0,0)); frame_chrome(ImageDraw.Draw(ov),date_fa,chrome_title); cv.alpha_composite(ov); cv.alpha_composite(vignette())
+    glow_text(cv,(W_//2,700),title,f('Black',160 if len(title)<11 else 112),GOLD_L,direction='rtl')
+    if pct is not None: pct_line(cv,900,pct,size=84)
+    if sub: ImageDraw.Draw(cv).text((W_//2,1030),sub,font=f('Bold',56),fill=CREAM,anchor='mm',direction='rtl')
+    if badge:
+        panel(cv,(200,1180,880,1290),170); ImageDraw.Draw(cv).text((W_//2,1236),badge,font=f('Black',56),fill=GOLD_L,anchor='mm',direction='rtl')
+    cv.convert('RGB').save(out,quality=92); return out
+def story_card(image, date_fa, headline, rows, cta=None, question=None, out='/home/user/ig/story.jpg', chrome_title='نبضِ طلا', note=None):
+    """Price story. rows: [(label, value, change)] change '+2.7%' / '-1.1%' / text. Max 6 rows. Values in Latin digits (font shows Persian)."""
+    st=next(bg_frames(image,1)); ov=Image.new('RGBA',(W_,H_),(0,0,0,0)); frame_chrome(ImageDraw.Draw(ov),date_fa,chrome_title); st.alpha_composite(ov); st.alpha_composite(vignette())
+    rows=rows[:6]; h=200+len(rows)*130; panel(st,(90,430,990,430+h),185); d=ImageDraw.Draw(st)
+    d.text((W_//2,520),headline,font=f('Black',62 if len(headline)<24 else 48),fill=GOLD_L,anchor='mm',direction='rtl')
+    for j,(l,v,c) in enumerate(rows):
+        yy=650+j*130; d.line((150,yy+60,930,yy+60),fill=GOLD+(90,),width=1)
+        d.text((930,yy),l,font=f('Bold',46),fill=CREAM,anchor='rm',direction='rtl'); d.text((480,yy),str(v),font=f('Black',50),fill=GOLD_L,anchor='mm')
+        c=str(c or '')
+        if _re.match(r'^[+\-]\d',c):
+            up=c.startswith('+'); tri(d,165,yy,16,up); d.text((190,yy),c,font=f('Bold',40),fill=UP if up else DOWN,anchor='lm')
+        elif c: d.text((150,yy),c,font=f('Bold',40),fill=CREAM+(170,),anchor='lm',direction='rtl')
+    y2=430+h
+    if note: d.text((W_//2,y2-40),note,font=f('Regular',30),fill=CREAM+(170,),anchor='mm',direction='rtl')
+    if cta: panel(st,(170,y2+70,910,y2+210),255); ImageDraw.Draw(st).text((W_//2,y2+140),cta,font=f('Black',52),fill=GOLD_L,anchor='mm',direction='rtl')
+    d=ImageDraw.Draw(st)
+    if question: d.text((W_//2,min(1700,y2+320)),question,font=f('Bold',48),fill=CREAM,anchor='mm',direction='rtl')
+    d.text((W_//2,1790),'@alitaj.de',font=f('Black',44),fill=GOLD,anchor='mm')
+    st.convert('RGB').save(out,quality=92); return out
+def news_story(image, date_fa, kicker, title_lines, impact=None, out='/home/user/ig/news.jpg', footer='تحلیلِ کامل در ریلزِ امشب'):
+    """Breaking-news story. kicker e.g. 'خبرِ فوری'; title_lines max 4 short lines; impact=('اثر روی طلا','صعودی','+'|'-'|'=')"""
+    st=next(bg_frames(image,1)); ov=Image.new('RGBA',(W_,H_),(0,0,0,0)); frame_chrome(ImageDraw.Draw(ov),date_fa,'خبرِ طلا'); st.alpha_composite(ov); st.alpha_composite(vignette())
+    d=ImageDraw.Draw(st); d.rounded_rectangle((W_//2-180,470,W_//2+180,550),20,fill=(150,30,30,230)); d.text((W_//2,510),kicker,font=f('Black',44),fill=CREAM,anchor='mm',direction='rtl')
+    tl=title_lines[:4]; panel(st,(90,600,990,660+len(tl)*110),175); d=ImageDraw.Draw(st)
+    for j,ln in enumerate(tl): d.text((W_//2,690+j*110),ln,font=f('Black',56),fill=CREAM,anchor='mm',direction='rtl')
+    if impact:
+        y=740+len(tl)*110; lab,val,sgn=impact; col=UP if sgn=='+' else (DOWN if sgn=='-' else GOLD_L)
+        panel(st,(200,y,880,y+150),200); d=ImageDraw.Draw(st)
+        d.text((820,y+75),lab,font=f('Bold',46),fill=CREAM,anchor='rm',direction='rtl'); d.text((260,y+75),val,font=f('Black',52),fill=col,anchor='lm',direction='rtl')
+    d=ImageDraw.Draw(st)
+    if footer: d.text((W_//2,1700),footer,font=f('Bold',46),fill=GOLD_L,anchor='mm',direction='rtl')
+    d.text((W_//2,1790),'@alitaj.de',font=f('Black',44),fill=GOLD,anchor='mm')
+    st.convert('RGB').save(out,quality=92); return out
+def _ig_publish_raw(path, caption=None, kind='REELS', cover_path=None):
+    """Publish local file. kind='REELS' (mp4) or 'STORIES' (jpg or mp4). Returns published media id, raises on failure."""
+    res,err=upload_local_file(path)
+    if err: raise RuntimeError(err)
+    mt='video/mp4' if path.endswith('.mp4') else 'image/jpeg'; key='video_file' if mt=='video/mp4' else 'image_file'
+    args={'ig_user_id':IG_USER,key:{'name':os.path.basename(path),'mimetype':mt,'s3key':res['s3key']},'media_type':kind}
+    if caption and kind!='STORIES': args['caption']=caption
+    if kind=='REELS':
+        args['share_to_feed']=True; args['audio_name']='اتاق طلای تاج'
+        if cover_path: args['cover_url']=public_url(cover_path)
+    r,e=run_composio_tool('INSTAGRAM_POST_IG_USER_MEDIA',args); cid=((r or {}).get('data') or {}).get('id')
+    if not cid: raise RuntimeError('container: '+str(e or r)[:300])
+    r2,e2=run_composio_tool('INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH',{'ig_user_id':IG_USER,'creation_id':cid,'max_wait_seconds':240})
+    mid=((r2 or {}).get('data') or {}).get('id')
+    if not mid: raise RuntimeError('publish: '+str(e2 or r2)[:300])
+    return mid
+def ig_comment(media_id, text):
+    r,e=run_composio_tool('INSTAGRAM_POST_IG_MEDIA_COMMENTS',{'ig_media_id':media_id,'message':text[:300]}); return ((r or {}).get('data') or {}).get('id'), e
+
+# ===== QUALITY GATE (Ali, 28.11.2026): nie wieder stumme/kurze/minderwertige Reels =====
+def video_qc(path, kind='REELS'):
+    """Returns (ok, info). REELS: >= 20 s, Ton hoerbar (mean_volume > -40 dB), Hoehe >= 1280, Hochformat. STORIES-Video: >= 5 s, Ton hoerbar."""
+    o=subprocess.run([_ffmpeg(),'-i',path,'-af','volumedetect','-f','null','-'],capture_output=True,text=True).stderr
+    m=_re.search(r'Duration: (\d+):(\d+):([\d.]+)',o); dur=int(m.group(1))*3600+int(m.group(2))*60+float(m.group(3)) if m else 0
+    v=_re.search(r'mean_volume: (-?[\d.]+) dB',o); vol=float(v.group(1)) if v else -99
+    r=_re.search(r'Video: .*?, (\d{3,4})x(\d{3,4})',o); w,h=(int(r.group(1)),int(r.group(2))) if r else (0,0)
+    has_audio='Audio:' in o
+    errs=[]
+    if kind=='REELS':
+        if dur<20: errs.append(f'zu kurz {dur:.1f}s (min 20s)')
+        if h<1280 or w>=h: errs.append(f'Aufloesung {w}x{h} (min 720x1280 Hochformat, Ziel 1080x1920)')
+    elif dur<5: errs.append(f'zu kurz {dur:.1f}s')
+    if not has_audio or vol<-40: errs.append(f'kein hoerbarer Ton (mean_volume {vol} dB)')
+    return (not errs), {'dur':round(dur,1),'mean_volume':vol,'size':f'{w}x{h}','errors':errs}
+def ig_publish(path, caption=None, kind='REELS', cover_path=None):
+    """Wie zuvor, aber Videos (REELS und Video-STORIES) muessen video_qc bestehen, sonst RuntimeError und es wird NICHTS veroeffentlicht.
+    Bilder duerfen NUR als STORIES veroeffentlicht werden, nie als Reel (kein Bild->Video als Reel)."""
+    if path.endswith('.mp4'):
+        ok,info=video_qc(path,kind)
+        if not ok: raise RuntimeError('QUALITY GATE: nicht veroeffentlicht: '+str(info))
+    elif kind!='STORIES':
+        raise RuntimeError('QUALITY GATE: Bilder nur als STORIES, nie als Reel')
+    return _ig_publish_raw(path, caption, kind, cover_path)
+
+# --- Menschlicher Rhythmus (Ali, 30.11.2026): max. 1 Reel pro Tag (Abend 17:00–21:30 Berlin), Rest als Story;
+#     Captions abwechslungsreich, wechselnde Hashtags, Pflicht-Hinweise bleiben (KI-Stimme wird weiter offen genannt) ---
+import random as _rh, re as _reh, datetime as _dth, zoneinfo as _zih
+_HT_POOLS = {
+ 'gold': ['#طلا','#قیمت_طلا','#سکه','#قیمت_سکه','#اونس','#بازار_طلا','#سکه_امامی','#طلای_۱۸_عیار','#تحلیل_طلا','#اتاق_طلای_تاج','#نیم_سکه','#سرمایه_گذاری','#دلار','#فدرال_رزرو','#اقتصاد'],
+ 'kurse': ['#قیمت_دلار','#قیمت_یورو','#نرخ_ارز','#دلار','#یورو','#سکه','#قیمت_طلا','#بازار_ارز','#درهم','#اقتصاد_ایران','#تومان'],
+ 'geld': ['#کارت_اعتباری','#بانک','#آلمان','#مهاجرت','#پول','#مدیریت_مالی','#سفر','#ایرانیان_آلمان','#زندگی_در_آلمان','#پس_انداز'],
+}
+_AI_LINES = ['🎙️ صدای گوینده‌ی این ویدیو با هوش مصنوعی ساخته شده.','🎙️ صدای روایت: ساخته‌شده با هوش مصنوعی','🎙️ گوینده: صدای هوش مصنوعی','🎙️ این صدا با هوش مصنوعی تولید شده است.']
+_DISC = ['⚠️ نظر و تحلیل شخصیه؛ پیشنهاد خرید یا فروش نیست.','⚠️ فقط تحلیل شخصی؛ توصیه‌ی سرمایه‌گذاری نیست.','⚠️ این‌ها برداشت شخصی منه، نه پیشنهاد معامله.','⚠️ آموزشی و شخصی؛ تصمیم با خودتونه.']
+_BOILER = [r'ذخیره کن', r'فالو کن', r'برای دوستت بفرست', r'لینک در بیو', r'markt-update', r'alitaj\.de', r'هوش مصنوعی', r'پیشنهاد خرید یا فروش', r'توصیه‌ی سرمایه', r'^👤', r'^🌐']
+def _bln(): return _dth.datetime.now(_zih.ZoneInfo('Europe/Berlin'))
+def _ht_pool(c):
+    if any(k in c for k in ['اونس','طلا','سکه']): return 'gold'
+    if any(k in c for k in ['دلار','یورو','درهم','لیر']): return 'kurse'
+    if any(k in c for k in ['کارت','بانک','حساب']): return 'geld'
+    return 'gold'
+def humanize_caption(caption, has_ai_voice=True):
+    if not caption: return caption
+    lines=[l for l in caption.split('\n')]
+    body=[]; has_link=False
+    for l in lines:
+        s=l.strip()
+        if s.startswith('#'): continue
+        if 'markt-update' in s: has_link=True
+        if any(_reh.search(p,s) for p in _BOILER): continue
+        body.append(l)
+    txt='\n'.join(body).strip()
+    txt=_reh.sub(r'^✨\s*','',txt); txt=_reh.sub(r'\s*✨\s*(\n|$)',r'\1',txt,count=1)
+    txt=_reh.sub(r'\n{3,}','\n\n',txt)
+    if len(txt)>900:
+        paras=txt.split('\n\n'); out=''
+        for p in paras:
+            if len(out)+len(p)>850: break
+            out+=(('\n\n' if out else '')+p)
+        txt=out or txt[:850]
+    tail=[]
+    if has_link: tail.append(_rh.choice(['📩 تحلیل صبح و شب رو رایگان تو ایمیل بگیر؛ لینک تو بیوئه.','📩 خبرنامه‌ی رایگان: لینک بیو 👆','📩 اگه تحلیل کامل‌تر می‌خوای، لینک خبرنامه تو بیوئه.']))
+    tail.append(_rh.choice(_DISC))
+    if has_ai_voice: tail.append(_rh.choice(_AI_LINES))
+    pool=_HT_POOLS[_ht_pool(caption)][:]; _rh.shuffle(pool)
+    tags=' '.join(pool[:_rh.randint(4,7)])
+    return txt+'\n\n'+'\n'.join(tail)+'\n\n'+tags
+def _reels_today():
+    try:
+        start=int(_bln().replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+        r,e=run_composio_tool('INSTAGRAM_GET_IG_USER_MEDIA',{'ig_user_id':'me','limit':25,'since':start,'fields':'id,media_product_type,timestamp'})
+        return sum(1 for m in (r.get('data',{}) or {}).get('data',[]) if m.get('media_product_type')=='REELS')
+    except Exception as ex:
+        print('reel count failed', ex); return 99
+_STORY_DONE = {}
+_ig_publish_qc = ig_publish
+def ig_publish(path, caption=None, kind='REELS', cover_path=None, has_ai_voice=True):
+    if kind=='REELS':
+        h=_bln().hour+_bln().minute/60
+        if not (17.0<=h<=21.5) or _reels_today()>=1:
+            print('Plan Ali 30.11.: heute kein weiteres Reel / ausserhalb Abendfenster -> als Video-Story')
+            kind='STORIES'
+        else:
+            caption=humanize_caption(caption, has_ai_voice)
+    if kind=='STORIES':
+        import hashlib as _hl
+        try: h5=_hl.md5(open(path,'rb').read()).hexdigest()
+        except Exception: h5=path
+        if h5 in _STORY_DONE:
+            print('Story mit identischer Datei schon veroeffentlicht – uebersprungen'); return _STORY_DONE[h5]
+        res=_ig_publish_qc(path, None, kind, cover_path); _STORY_DONE[h5]=res; return res
+    return _ig_publish_qc(path, caption, kind, cover_path)
+
+
+# --- Arz-Kurse taeglich als eigenes Reel (Ali, 30.11.2026, 18:23): zaehlt nicht zum Abend-Reel, keine Zeitgrenze ---
+def _is_kurse(c): return bool(c) and any(k in c for k in ['نرخ دلار','نرخ ارز','نرخ امروز ارز','#قیمت_دلار','#نرخ_ارز'])
+def _reels_today():
+    try:
+        start=int(_bln().replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+        r,e=run_composio_tool('INSTAGRAM_GET_IG_USER_MEDIA',{'ig_user_id':'me','limit':25,'since':start,'fields':'id,media_product_type,timestamp,caption'})
+        return sum(1 for m in (r.get('data',{}) or {}).get('data',[]) if m.get('media_product_type')=='REELS' and not _is_kurse(m.get('caption') or ''))
+    except Exception as ex:
+        print('reel count failed', ex); return 99
+_ig_publish_focus = ig_publish
+def ig_publish(path, caption=None, kind='REELS', cover_path=None, has_ai_voice=True):
+    if kind=='REELS' and _is_kurse(caption):
+        return _ig_publish_qc(path, humanize_caption(caption, has_ai_voice), 'REELS', cover_path)
+    return _ig_publish_focus(path, caption, kind, cover_path, has_ai_voice)
+
+# === GOLD-EILMELDUNG fuer Instagram-Reels (Ali 09.12.2026): Badge خبر فوری + Sting, News-Musik, Tempo (via tgkit) ===
+_render_reel_before_brk = render_reel
+def render_reel(sents, scenes, images, nar_mp3, W, out, date_fa, *a, **k):
+    global _BRK_GOLD
+    gold = 'brk_is_gold' in globals() and brk_is_gold(' '.join(map(str, sents or [])), k.get('title', a[0] if a else ''))
+    if gold: _BRK_GOLD = True
+    res = _render_reel_before_brk(sents, scenes, images, nar_mp3, W, out, date_fa, *a, **k)
+    if gold and res and 'brk_finish' in globals() and BRK_ON:
+        try: brk_finish(res, 'طلا', 'alitaj', 'fa')
+        except Exception as ex: print('brk ig skipped:', ex)
+    return res
+BRK_IG_20261209 = True
