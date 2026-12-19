@@ -1220,3 +1220,12 @@ def _gem_tts_core(sents, lang, out, vname):
     orig = [w for s in sents for w in str(s).split()]
     if W and len(W) == len(orig): W = [(a, b, orig[i]) for i, (a, b, _) in enumerate(W)]
     return W
+
+# --- FIX (19.12.2026): YouTube immer auf Alis Kanal "Ali TaJ" (Konto youtube_vira-wasty), nie auf ein anderes verbundenes YouTube-Konto ---
+YT_ACC = 'youtube_vira-wasty'
+def _yt_upload_inner(mp4_path, title, description, tags, privacy='public', category='27'):
+    res, err = upload_local_file(mp4_path)
+    if err: return None, err
+    vf = {'name': os.path.basename(mp4_path), 'mimetype': 'video/mp4', 's3key': res['s3key']}
+    return run_composio_tool('YOUTUBE_MULTIPART_UPLOAD_VIDEO', {'title': title[:100], 'description': description[:4900],
+        'tags': tags[:15], 'categoryId': category, 'privacyStatus': privacy, 'videoFile': vf}, account=YT_ACC)
