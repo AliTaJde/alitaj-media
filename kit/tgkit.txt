@@ -982,7 +982,7 @@ def yt_upload(path, title, description, tags=None, privacy='public', category='2
 
 
 # --- Themenfokus (Ali, 30.11.2026, 18:23): YouTube + TikTok nur Vam/Bank, Arz, Tala. Arz-Kurse JEDEN Tag (zusaetzlich).
-_FOCUS_ALWAYS = ('long','lbs','kurse','gold')
+_FOCUS_ALWAYS = ('long','lbs','kurse','gold','digest')  # digest wieder frei fuer YouTube (Ali 22.12.2026)
 _FOCUS_ROT = {0:'kredit',1:'karte',2:'kredit',3:'karte',4:'kredit',5:'karte',6:'kredit'}
 def _yt_cat2(title, desc):
     c=_yt_cat(title, desc)
