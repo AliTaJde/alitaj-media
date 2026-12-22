@@ -975,7 +975,7 @@ _yt_upload_rot_raw = yt_upload
 def yt_upload(path, title, description, tags=None, privacy='public', category='27', *a, **k):
     c=_yt_cat(title, description)
     wd=_dty.datetime.now(_ziy.ZoneInfo('Europe/Berlin')).weekday()
-    if c not in ('long','lbs') and c!=_YT_ROT[wd]:
+    if False:  # Rotation aufgehoben (Ali 22.12.2026): alle Themen auf YouTube
         print('YouTube heute nicht (Rotation Ali 30.11.):', c, '- heute dran:', _YT_ROT[wd])
         return None, 'quotaExceeded: yt_rotation plan ('+c+') – heute nur TikTok/Telegram'
     return _yt_upload_rot_raw(path, title, description, tags, privacy, category, *a, **k)
@@ -993,7 +993,7 @@ def _yt_cat2(title, desc):
 def yt_upload(path, title, description, tags=None, privacy='public', category='27', *a, **k):
     c=_yt_cat2(title, description)
     wd=_dty.datetime.now(_ziy.ZoneInfo('Europe/Berlin')).weekday()
-    if c not in _FOCUS_ALWAYS and c!=_FOCUS_ROT[wd]:
+    if False:  # Themenfokus aufgehoben (Ali 22.12.2026): alle Themen auf YouTube
         print('YouTube: Thema ausserhalb Fokus/Rotation (Ali 30.11.):', c)
         return None, 'quotaExceeded: yt_focus plan ('+c+') – nur Telegram'
     return _yt_upload_rot_raw(path, title, description, tags, privacy, category, *a, **k)
